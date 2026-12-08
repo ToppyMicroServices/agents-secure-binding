@@ -395,6 +395,63 @@ in AIMS. AIMS §10.8 explicitly identifies mid-execution out-of-band
 confirmation as a design gap. ASB can supply a profile for that gap without
 replacing OAuth, CIBA, WIMSE, SSF or existing Task protocols.
 
+### 11.1 Technical advantages and evidence
+
+ASB advances beyond the guidance in AIMS-01 in the specificity and
+verifiability of the receiving-side security contract. This is a comparison
+of published specification coverage and recorded ASB evidence, not a claim
+that every AIMS-compatible deployment is less secure. AIMS is an
+informational architecture and can incorporate these controls.
+
+| Claim | AIMS-01 boundary | ASB advantage | Evidence / maturity |
+| --- | --- | --- | --- |
+| ADV-01 Context integrity | Sections 9, 10.1, 10.6 describe authentication, mission and transaction context | Explicit local D0-D7 acceptance, exact grant/request/session binding, separation of expected and observed values | [Stable v1 SSOT](SSOT.md), [v2 profile](draft06-a2a-profile.md), [negative evidence](live-red-team-report.md); v2 is experimental |
+| ADV-02 Verified least privilege | Sections 10.1 and 10.10 leave mission-to-authorization derivation outside scope and recommend requesting minimal scopes | Explicit optimization of effective authority including implication closure; independent optimality verification and proof checker | [Finite implementation](least-privilege-v1.md), [certificate checker](least-privilege-certificates.md); model-relative only |
+| ADV-03 Enforced minimum authority | Sections 10.2–10.7 describe delegation/downscoping and token exchange | Trusted prior mandate, exact-action short-lived capability, single-use admission and restricted executor | [Authenticated execution](least-privilege-execution.md); [recorded AWS reference qualification](s3-release-qualification.md), bounded S3 read only |
+| ADV-04 Human participation | Section 10.8 identifies an execution-stage out-of-band confirmation gap | Participant/Actor separation, assignment lifecycle, interaction history, explicit assurance classes and decision applicability | [Human ingress](asb-taskcoord-human-request-binding-v1.md) implements gateway attribution; independent device exact confirmation is proposed |
+| ADV-05 Cumulative delegation | Section 10.6 describes non-expanding scope along token exchanges | Concurrent aggregate resource limits across sibling delegations, authoritative reservation and uncertainty accounting | Proposed integrated requirement, not general implemented ledger claim |
+| ADV-06 Effect integrity | Sections 11–13 discuss observability, policy and compliance, leaving detailed deployment criteria open | Stable operation identity, durable admission, explicit uncertain outcomes, authenticated recovery and external evidence boundary | [Existing bounded execution](least-privilege-execution.md), [development status](development-status.md); distributed generalization proposed |
+| ADV-07 Assurance transparency | Section 14 inherits the security considerations of component standards | Explicit composition threat model, negative test anchors, profile-specific non-guarantees and evidence levels | [Existing red-team record](live-red-team-report.md), integrated conformance expansion proposed |
+
+The strongest established advantage is the implemented, independently
+checkable minimum-authority mechanism coupled to authenticated execution,
+not a claim of solving the natural-language mission-to-permission problem.
+AIMS §10.1 leaves that translation outside scope; ASB likewise requires
+trusted task requirements and models rather than claiming to infer them
+correctly from arbitrary prompts.
+
+### 11.2 Recorded execution evidence
+
+The [Linux S3 qualification record](s3-release-qualification.md) documents
+actual AWS OIDC/STS, permitted object reads and outside-object denial
+([run 36246640700](https://github.com/ToppyMicroServices/agents-secure-binding/actions/runs/36246640700)),
+mTLS/ASB with recovery evidence
+([run 36287447802](https://github.com/ToppyMicroServices/agents-secure-binding/actions/runs/36287447802)),
+92 reads during a roughly 45-minute operational fixture
+([run 36437065955](https://github.com/ToppyMicroServices/agents-secure-binding/actions/runs/36437065955)),
+and successful natural credential expiry and renewal under systemd
+([run 36711947746](https://github.com/ToppyMicroServices/agents-secure-binding/actions/runs/36711947746)).
+The last run records 338 regression cases including subtests under the race
+detector and 32 offline evidence checks. These are historical reported
+results tied to the identified source revisions and binaries. They do not
+qualify this integrated candidate, general IAM, or other providers.
+The [dedicated CI](../.github/workflows/leastprivilege.yaml) exercises the
+optimizer, authorization, recovery and proof generator/checker.
+
+### 11.3 Publication claim
+
+Suggested abstract claim: ASB provides a more prescriptive and independently
+testable security profile than the architectural guidance in AIMS-01 for
+context-bound acceptance, verified minimum authority, and accountable
+Agent-Human execution. It provides implemented evidence for bounded
+least-privilege execution and specifies additional protections for
+coordination and cumulative delegation that require further evaluation.
+
+Do not assert empirical superiority from specification detail or historical
+ASB-only tests. AIMS does not prohibit more restrictive enforcement.
+A sufficiently strengthened AIMS-based deployment may satisfy the same
+invariants; that is a valid outcome and supports interoperability.
+
 ## 12. Conformance and evaluation plan
 
 Each implementation declares selected profile/version, supported topology,
