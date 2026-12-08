@@ -164,6 +164,65 @@ reservation until authorized reconciliation. Release only with evidence
 appropriate to the effect type. Token exchange alone cannot establish this
 property.
 
+### 6.1 Least privilege and independently checked minimum authority
+
+Attenuation alone is not least privilege. A child or execution grant can be
+a strict subset of its parent's authority and still contain unnecessary
+permissions. For each operation or bounded delegation, the authority MUST
+restrict effective permissions, resources, conditions, duration and uses
+to those necessary under trusted task requirements and local policy.
+No unnecessary ambient credential or fallback authority may be available to
+the executor. If a provider cannot enforce the required boundary, reject
+that execution profile or explicitly obtain a new authorized policy; never
+silently broaden privileges.
+
+A deployment claiming verified minimum authority MUST declare a trusted,
+finite authorization model, including candidate grants, required permissions,
+allowed upper bound, implication rules, forbidden combinations, and positive
+integer permission costs. Model implied privileges, not only explicitly
+selected grants. For candidate grant subset S, let E(S) be the least fixed
+point of the union of its permissions under the implication rules. Require
+Required ⊆ E(S) ⊆ Allowed, no forbidden combination contained in E(S), and
+
+    S* ∈ argmin { sum(cost(p) for p in E(S)) : S is feasible }.
+
+Candidate proposals may come from an Agent or an untrusted optimizer.
+The authority MUST independently verify feasibility, closure, exact cost,
+and optimality for the trusted model; it MAY use an independently checked
+optimality certificate. Equal-cost feasible optima are acceptable; this
+objective minimizes effective permission cost, not grant count. Unknown
+references, overflow, incomplete verification, untrusted model changes,
+and exhausted work budgets MUST fail closed for the verified-minimum path.
+The requester MUST NOT control the model, its costs or required permissions.
+
+An optimum proves only a minimum relative to the declared model and
+objective; it cannot prove task correctness or the absence of undeclared
+provider privileges. A merely subset-minimal solution, a heuristic solution,
+and a globally optimal solution MUST NOT be presented as equivalent.
+
+A prior mandate MUST authorize the Actor, Task, exact action, full problem
+digest, validity and whether automatic execution is permitted. Mathematical
+optimality is not authorization and MUST NOT waive a required Human decision.
+An unset or false AllowAutomatic requires Human handling; this path MUST
+NOT issue an automatic execution capability. Bind the verified candidate
+and mandate to a short-lived, exact-action capability, and check it against
+fresh ASB proof and current policy at execution. Atomically consume the
+stable mandate/use identity rather than the reissued capability identity.
+Enforce the same effective privileges at the actual resource boundary,
+with no broader reachable credential. Reconciliation does not imply
+permission to retry.
+
+ASB already contains an experimental bounded implementation:
+[finite model and optimizer](least-privilege-v1.md),
+[independent portable optimality certificates](least-privilege-certificates.md),
+[authenticated execution](least-privilege-execution.md),
+[TaskCoord delegation integration](least-privilege-v1.md#taskcoord-integration),
+and [bounded S3 adapter](least-privilege-aws.md).
+The current model limits include 20 selectable grants and 256 permission
+atoms. These are implementation limits, not universal protocol limits.
+The existing preview does not establish arbitrary IAM-policy equivalence,
+general multi-provider enforcement or production qualification.
+
 ## 7. Human coordination and responsibility
 
 Integrate AHI as an optional coordination profile rather than making every
@@ -323,6 +382,7 @@ receiver behavior; it is not an alternative credential lifecycle system.
 | Sections 6–8: identifiers, credentials, posture/provisioning | Reuse WIMSE/SPIFFE and appraisal sources; require local Actor mapping and evidence for the interaction |
 | 9.1–9.3: mTLS, WPT, HTTP signatures and streams | Specify exact channel/operation and grant linkage, explicit proxy boundary, stream-operation binding, replay and required-mode rejection |
 | 10.1–10.7: mission, OAuth, policy, transaction and cross-domain tokens | Receiver-local expected context, D3–D7 checks, retained parent conditions, typed cumulative authority |
+| Least privilege within §10 authorization architecture | Explicit effective-permission optimization, independently verified optimum, exact-action mandate and enforcement; minimum is relative to a trusted model |
 | 10.8: Human confirmation and CIBA | Independent evidence, applicable decision, exact operation, multi-stage assignment/response/correction, and optional device channel |
 | 10.9–10.11: tools, privacy, discovery | Bind actual effect boundary and target; trust-constrained discovery; scoped disclosure |
 | 11–13: remediation, audit, policy, compliance | Specify admission/revocation ordering, operation recovery, evidence source and deployment consistency |
@@ -365,6 +425,12 @@ and deployment-qualified status. No claim is inherited from an older commit.
 | IA-18 | Valid core-only operation where Human evidence is not required | Admit without fabricated Human claim |
 | IA-19 | Unknown critical extension or silent downgrade | Reject |
 | IA-20 | Parser mismatch, integer overflow or default ambiguity | Reject |
+| IA-21 | Feasible but higher-cost permission set | Reject verified-minimum claim |
+| IA-22 | Implied forbidden privilege despite apparently safe grants | Reject |
+| IA-23 | Optimal candidate without automatic mandate or required Human decision | No automatic execution |
+| IA-24 | Tampered model, incomplete certificate or verifier timeout | Reject verified-minimum path |
+| IA-25 | Reissued capability for already consumed single-use mandate | No second effect |
+| IA-26 | Executor has wider reachable authority than verified minimum | Reject qualification; no silent fallback |
 
 Use mutation-based negative cases derived from accepted controls, independent
 canonicalization vectors, property testing, concurrency/partition/crash
