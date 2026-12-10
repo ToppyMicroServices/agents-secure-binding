@@ -330,8 +330,11 @@ func TestPolicyUpdateWaitsForDispatchAndBlocksLaterOperations(t *testing.T) {
 
 func TestUncertainEffectNeedsAuthoritativeReconciliation(t *testing.T) {
 	f := newFixture(t)
-	f.service.executors["reports.read"] = func(context.Context, string, lp.Request, lp.Solution) (lp.EffectResult, error) {
+	// The effect ledger is independent of the operation journal and response.
+	downstream := make(map[string][]string)
+	f.service.executors["reports.read"] = func(_ context.Context, id string, _ lp.Request, _ lp.Solution) (lp.EffectResult, error) {
 		f.calls.Add(1)
+		downstream[id] = append(downstream[id], testDigest("authoritative readback"))
 		return lp.EffectResult{}, errors.New("response lost")
 	}
 	cap := f.capability(t)
@@ -339,6 +342,9 @@ func TestUncertainEffectNeedsAuthoritativeReconciliation(t *testing.T) {
 	result, err := f.service.Execute(context.Background(), f.op, proof, transport, cap)
 	if !errors.Is(err, lp.ErrOutcomeUnknown) || result.State != lp.ExecutionUnknown {
 		t.Fatalf("result=%+v err=%v", result, err)
+	}
+	if len(downstream[result.OperationID]) != 1 {
+		t.Fatalf("expected a committed effect independent of the lost response: %v", downstream)
 	}
 	proof, transport = f.proof(t, "execute", f.op, nil)
 	if _, err := f.service.Execute(context.Background(), f.op, proof, transport, cap); !errors.Is(err, lp.ErrOutcomeUnknown) || f.calls.Load() != 1 {
@@ -357,7 +363,11 @@ func TestUncertainEffectNeedsAuthoritativeReconciliation(t *testing.T) {
 		if queries == 1 {
 			return lp.EffectResult{}, errors.New("authoritative service unavailable")
 		}
-		return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest("authoritative readback")}, nil
+		observed := downstream[r.OperationID]
+		if len(observed) != 1 {
+			return lp.EffectResult{}, lp.ErrOutcomeUnknown
+		}
+		return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: observed[0]}, nil
 	}
 	proof, transport = f.proof(t, "execute", f.op, nil)
 	if _, err := f.service.Reconcile(context.Background(), f.op, proof, transport); err == nil || queries != 0 {
@@ -376,7 +386,7 @@ func TestUncertainEffectNeedsAuthoritativeReconciliation(t *testing.T) {
 	}
 	proof, transport = f.proof(t, "execute", f.op, nil)
 	result, err = f.service.Execute(context.Background(), f.op, proof, transport, cap)
-	if err != nil || result.State != lp.ExecutionSucceeded || f.calls.Load() != 1 {
+	if err != nil || result.State != lp.ExecutionSucceeded || f.calls.Load() != 1 || len(downstream[result.OperationID]) != 1 {
 		t.Fatalf("reconciled=%+v error=%v calls=%d", result, err, f.calls.Load())
 	}
 }
