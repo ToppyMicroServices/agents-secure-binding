@@ -1,0 +1,86 @@
+/* Copyright (c) 2026 ToppyMicroServices OÜ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+theory ASB_Core_Acceptance
+begin
+
+builtins: signing, hashing
+
+/* Direct verifier, one honest authority and holder per verifier namespace.
+ * The fresh channel/exporter terms model a trusted channel service, not TLS.
+ * The exporter term is deliberately public in this abstraction; authentication
+ * of the local channel-to-exporter mapping is supplied by the setup rule.
+ */
+
+rule Setup:
+  [ Fr(~v), Fr(~isk), Fr(~ask) ]
+  -->
+  [ !Keys(~v, ~isk, ~ask),
+    !Expected(~v, 'scope', <'task-a', 'target-a', 'request-a'>),
+    !Expected(~v, 'scope', <'task-b', 'target-b', 'request-b'>),
+    Out(<~v, pk(~isk), pk(~ask)>) ]
+
+rule Issue_Grant:
+  let payload = <'asb-grant', v, pk(ask), scope, ~gid>
+      grant = <payload, sign(payload, isk)>
+  in
+  [ !Keys(v, isk, ask), !Expected(v, scope, ctx), Fr(~gid) ]
+  --[ Issued(v, pk(ask), scope, grant) ]->
+  [ !Grant(v, pk(ask), scope, grant), Out(grant) ]
+
+rule Establish_Channel:
+  [ !Keys(v, isk, ask), Fr(~cid), Fr(~exporter) ]
+  -->
+  [ !Channel(v, pk(ask), ~cid, ~exporter), Out(<~cid, ~exporter>) ]
+
+rule Issue_Challenge:
+  [ !Expected(v, scope, ctx), !Channel(v, agent, cid, exporter),
+    Fr(~nonce) ]
+  --[ Challenged(v, agent, cid, exporter, ~nonce, scope, ctx) ]->
+  [ !Pending(v, agent, cid, exporter, ~nonce, scope, ctx),
+    Unused(v, ~nonce), Out(<v, cid, ~nonce, ctx>) ]
+
+rule Sign_Binding:
+  let statement = <'asb-binding', v, cid, exporter, nonce, h(grant), ctx>
+  in
+  [ !Keys(v, isk, ask), !Channel(v, pk(ask), cid, exporter),
+    !Grant(v, pk(ask), scope, grant), In(<cid, nonce, ctx>) ]
+  --[ Bound(v, pk(ask), cid, exporter, nonce, ctx, grant) ]->
+  [ Out(<grant, sign(statement, ask)>) ]
+
+rule Accept:
+  let payload = <'asb-grant', v, pk(ask), scope, gid>
+      grant = <payload, grant_sig>
+      statement = <'asb-binding', v, cid, exporter, nonce, h(grant), ctx>
+  in
+  [ !Keys(v, isk, ask), !Pending(v, pk(ask), cid, exporter, nonce, scope, ctx),
+    Unused(v, nonce), In(<grant, proof>) ]
+  --[ Eq(verify(grant_sig, payload, pk(isk)), true),
+      Eq(verify(proof, statement, pk(ask)), true),
+      Accepted(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]->
+  [ ]
+
+restriction equality:
+  "All x y #i. Eq(x,y)@i ==> x = y"
+
+lemma acceptance_has_exact_provenance:
+  "All v a c e n s ctx g #i.
+      Accepted(v,a,c,e,n,s,ctx,g)@i ==>
+      (Ex #j #k #l. Issued(v,a,s,g)@j & Bound(v,a,c,e,n,ctx,g)@k &
+          Challenged(v,a,c,e,n,s,ctx)@l & #j < #k & #k < #i & #l < #i)"
+
+lemma nonce_single_use_within_namespace:
+  "All v a1 a2 c1 c2 e1 e2 n s1 s2 x1 x2 g1 g2 #i #j.
+      Accepted(v,a1,c1,e1,n,s1,x1,g1)@i &
+      Accepted(v,a2,c2,e2,n,s2,x2,g2)@j ==> #i = #j"
+
+lemma honest_acceptance: exists-trace
+  "Ex v a c e n s ctx g #i. Accepted(v,a,c,e,n,s,ctx,g)@i"
+
+lemma two_distinct_tasks_on_same_channel: exists-trace
+  "Ex v a c e n1 n2 g #i #j.
+      Accepted(v,a,c,e,n1,'scope',<'task-a','target-a','request-a'>,g)@i &
+      Accepted(v,a,c,e,n2,'scope',<'task-b','target-b','request-b'>,g)@j &
+      #i < #j & not (n1 = n2)"
+
+end
