@@ -864,6 +864,8 @@ Deployment profiles SHOULD assess what intermediaries can see, whether participa
 
 Full grants, session proofs, key fingerprints, attestation evidence, tenant IDs, task IDs, capability references, route assertion IDs, and replay keys SHOULD NOT be logged unless needed for security audit. Keeping these values out of routine logs limits the ability to link an actor's tasks across sessions and follows the data minimization guidance in Section 6.1 of [RFC6973](#RFC6973). When logging is required, deployments SHOULD apply retention limits, access controls, and redaction appropriate to the sensitivity of the deployment.
 
+Even when payloads are omitted, execution records can link Actors, Tasks, and targets. Execution evidence collected under [Section 25.1](#operation-admission-and-recovery) MUST be limited to what is necessary to verify operation outcomes, reconcile unresolved operations, or perform authorized security audits. Deployments MUST NOT use that evidence, or fields derived from it, for telemetry, analytics, or profiling, and MUST NOT export it to telemetry pipelines. These restrictions apply to application logs, traces, and metrics as well as to evidence sent to external services.
+
 Attestation evidence can contain platform-unique or device-unique information. A binding profile that carries attestation evidence or detailed attestation results SHOULD consider pairwise identifiers, audience-scoped attestation results, reference tokens, or selective disclosure to reduce cross-verifier linkability.
 
 The task_context can identify a customer or reveal what they requested. Binding profiles SHOULD hash or reference its values when intermediaries or logs do not need the full task content.
@@ -901,6 +903,8 @@ An application MUST NOT begin a new operation after the accepted assertion expir
 For state-changing operations, the deployment MUST define the consistency boundary for admission. Relevant revision checks, decision applicability, policy and revocation state, replay use, budget reservation, the operation record, and any transactional outbox MUST be committed consistently before dispatch. A new admission MUST fail if the required consistency or policy freshness cannot be established.
 
 The deployment MUST specify the maximum accepted age of each authority source and how revocation prevents subsequent admissions. The executor MUST check effect-sensitive conditions at the last enforceable boundary. Revocation after an irreversible effect begins prevents further admissions and triggers reconciliation of that operation.
+
+An acceptance assertion establishes authority for the bound interaction. It does not establish whether an external effect occurred. The application that controls the effect, directly or through its executor, MUST enforce the admission decision at the effect boundary and reject execution without a valid admission. The application MUST establish the outcome from authoritative evidence at that boundary, independently of the Actor's report. If the evidence cannot establish whether an effect occurred, the outcome remains unresolved. The absence of an application log entry is not, by itself, evidence of no effect.
 
 The operation record MUST distinguish admission, dispatch, confirmed completion, and an unresolved outcome. Completion requires the evidence specified by the executor contract. An Actor's report or a replay record alone does not establish that an external effect occurred; receipt provenance can distinguish such evidence [I-D.zambo-aer1](#I-D.zambo-aer1).
 
@@ -1240,6 +1244,8 @@ A binding supplies vectors for the core cases below and for each optional profil
 | O05: Revoked authority or an authority source older than policy allows | Reject new admission |
 | O06: Cancellation or lease loss without confirmation of the external outcome | Retain the recorded execution uncertainty |
 | O07: Parser disagreement, integer overflow, or an ambiguous default | Reject |
+| O08: Admission denied for a state-changing operation | No external effect at the application boundary, independently of the Actor's report |
+| O09: A telemetry collector attempts to collect execution evidence | Prevent export and telemetry use; retain only evidence needed for authorized purposes |
 | H01: Human decision reused for another operation or material outside its scope | Reject or obtain a new applicable decision |
 | H02: Approval challenge substituted between pending operations | Reject |
 | H03: Correction or withdrawal names another author's response | Reject |

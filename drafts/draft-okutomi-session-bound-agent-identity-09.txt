@@ -120,17 +120,17 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
      23.2.  Gateway-Routed Mode  . . . . . . . . . . . . . . . . . .  37
    24. Privacy Considerations  . . . . . . . . . . . . . . . . . . .  38
    25. Caching, Admission, and Operation Recovery  . . . . . . . . .  39
-     25.1.  Admission, Outcomes, and Recovery  . . . . . . . . . . .  40
-   26. Security Considerations . . . . . . . . . . . . . . . . . . .  41
+     25.1.  Admission, Outcomes, and Recovery  . . . . . . . . . . .  41
+   26. Security Considerations . . . . . . . . . . . . . . . . . . .  42
      26.1.  Diagnostics  . . . . . . . . . . . . . . . . . . . . . .  42
-   27. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  42
-   28. Normative References  . . . . . . . . . . . . . . . . . . . .  42
-   29. Informative References  . . . . . . . . . . . . . . . . . . .  44
-   Appendix A.  Context-Encoding Test Vector . . . . . . . . . . . .  48
-   Appendix B.  Acceptance Tests . . . . . . . . . . . . . . . . . .  49
-   Appendix C.  Implementation Status  . . . . . . . . . . . . . . .  54
-     C.1.  Coordination State Vocabulary . . . . . . . . . . . . . .  55
-   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  55
+   27. IANA Considerations . . . . . . . . . . . . . . . . . . . . .  43
+   28. Normative References  . . . . . . . . . . . . . . . . . . . .  43
+   29. Informative References  . . . . . . . . . . . . . . . . . . .  45
+   Appendix A.  Context-Encoding Test Vector . . . . . . . . . . . .  49
+   Appendix B.  Acceptance Tests . . . . . . . . . . . . . . . . . .  50
+   Appendix C.  Implementation Status  . . . . . . . . . . . . . . .  55
+     C.1.  Coordination State Vocabulary . . . . . . . . . . . . . .  56
+   Author's Address  . . . . . . . . . . . . . . . . . . . . . . . .  56
 
 1.  Introduction
 
@@ -2118,10 +2118,10 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    deployments SHOULD apply retention limits, access controls, and
    redaction appropriate to the sensitivity of the deployment.
 
-
-
-
-
+   Even when payloads are omitted, execution records can link Actors,
+   Tasks, and targets.  Execution evidence collected under Section 25.1
+   MUST be limited to what is necessary to verify operation outcomes,
+   reconcile unresolved operations, or perform authorized security
 
 
 
@@ -2129,6 +2129,12 @@ Okutomi                   Expires 11 June 2027                 [Page 38]
 
 Internet-Draft       Channel-Bound Agent Acceptance        December 2026
 
+
+   audits.  Deployments MUST NOT use that evidence, or fields derived
+   from it, for telemetry, analytics, or profiling, and MUST NOT export
+   it to telemetry pipelines.  These restrictions apply to application
+   logs, traces, and metrics as well as to evidence sent to external
+   services.
 
    Attestation evidence can contain platform-unique or device-unique
    information.  A binding profile that carries attestation evidence or
@@ -2166,6 +2172,20 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [RFC9111].  Vary distinguishes requests by header values.  A verifier
    may also depend on security state held outside those headers.
 
+
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 39]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    Implementations can cache inputs that are not themselves acceptance
    evidence, such as trusted key sets, key-status metadata, parsed local
    policy, endpoint public key hashes, and precomputed grant hashes.
@@ -2178,14 +2198,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    For one-shot or non-idempotent interactions, a verifier deployment
    SHOULD use a strongly consistent replay-commit mechanism across all
    verifier instances that can accept the same replay key.  If the
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 39]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
    replay cache is unavailable, partitioned, or cannot provide the
    consistency required by local policy, the verifier MUST fail closed
    unless the request is idempotent and local policy permits a fallback
@@ -2222,6 +2234,14 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    reserved but before the external call, the receiver records that the
    operation was not run and does not invoke it.
 
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 40]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
 25.1.  Admission, Outcomes, and Recovery
 
    For state-changing operations, the deployment MUST define the
@@ -2232,22 +2252,23 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    admission MUST fail if the required consistency or policy freshness
    cannot be established.
 
-
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 40]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
    The deployment MUST specify the maximum accepted age of each
    authority source and how revocation prevents subsequent admissions.
    The executor MUST check effect-sensitive conditions at the last
    enforceable boundary.  Revocation after an irreversible effect begins
    prevents further admissions and triggers reconciliation of that
    operation.
+
+   An acceptance assertion establishes authority for the bound
+   interaction.  It does not establish whether an external effect
+   occurred.  The application that controls the effect, directly or
+   through its executor, MUST enforce the admission decision at the
+   effect boundary and reject execution without a valid admission.  The
+   application MUST establish the outcome from authoritative evidence at
+   that boundary, independently of the Actor's report.  If the evidence
+   cannot establish whether an effect occurred, the outcome remains
+   unresolved.  The absence of an application log entry is not, by
+   itself, evidence of no effect.
 
    The operation record MUST distinguish admission, dispatch, confirmed
    completion, and an unresolved outcome.  Completion requires the
@@ -2270,6 +2291,13 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    that state without new dispatch.  Reuse of the operation identifier
    with a changed digest is rejected under Section 25.
 
+
+
+Okutomi                   Expires 11 June 2027                 [Page 41]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    The audit record SHOULD retain the authenticated Actor, Participant
    where applicable, operation digest, authority references, policy and
    state revisions, decision evidence class, admission result, and
@@ -2290,13 +2318,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    issuer and subject validation, audience validation, algorithm
    verification, explicit typing when applicable, and mutually exclusive
    validation rules for different token types.
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 41]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    TLS deployments rely on [RFC9846] and the deployment recommendations
    in [RFC9325].  Local policy selects the trust roots for the
@@ -2322,6 +2343,17 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    characters, and HTML delimiter characters in profile fields unless
    the field profile explicitly permits and canonicalizes them.
 
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 42]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    Diagnostic error classes SHOULD be stable enough to support
    conformance tests for D0 through D7 failures, replay failures, and
    context-diversion failures.  The external diagnostic response SHOULD
@@ -2345,14 +2377,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [RFC8174]  Leiba, B., "Ambiguity of Uppercase vs Lowercase in RFC
               2119 Key Words", BCP 14, RFC 8174, DOI 10.17487/RFC8174,
               May 2017, <https://www.rfc-editor.org/info/rfc8174>.
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 42]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    [RFC5280]  Cooper, D., Santesson, S., Farrell, S., Boeyen, S.,
               Housley, R., and W. Polk, "Internet X.509 Public Key
@@ -2378,6 +2402,14 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               Version 1.3", RFC 9846, DOI 10.17487/RFC9846, July 2026,
               <https://www.rfc-editor.org/info/rfc9846>.
 
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 43]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    [RFC8725]  Sheffer, Y., Hardt, D., and M. Jones, "JSON Web Token Best
               Current Practices", BCP 225, RFC 8725,
               DOI 10.17487/RFC8725, February 2020,
@@ -2401,14 +2433,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [RFC9261]  Sullivan, N., "Exported Authenticators in TLS", RFC 9261,
               DOI 10.17487/RFC9261, July 2022,
               <https://www.rfc-editor.org/info/rfc9261>.
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 43]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    [RFC9325]  Sheffer, Y., Saint-Andre, P., and T. Fossati,
               "Recommendations for Secure Use of Transport Layer
@@ -2435,6 +2459,13 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               W3C Recommendation REC-webauthn-2-20210408, 8 April 2021,
               <https://www.w3.org/TR/2021/REC-webauthn-2-20210408/>.
 
+
+
+Okutomi                   Expires 11 June 2027                 [Page 44]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
 29.  Informative References
 
    [I-D.schrock-ep-authority-introduction]
@@ -2457,14 +2488,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               Considerations for Internet Protocols", RFC 6973,
               DOI 10.17487/RFC6973, July 2013,
               <https://www.rfc-editor.org/info/rfc6973>.
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 44]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    [RFC7258]  Farrell, S. and H. Tschofenig, "Pervasive Monitoring Is an
               Attack", BCP 188, RFC 7258, DOI 10.17487/RFC7258, May
@@ -2489,6 +2512,16 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               Possession (DPoP)", RFC 9449, DOI 10.17487/RFC9449,
               September 2023, <https://www.rfc-editor.org/info/rfc9449>.
 
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 45]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    [RFC9457]  Nottingham, M., Wilde, E., and S. Dalal, "Problem Details
               for HTTP APIs", RFC 9457, DOI 10.17487/RFC9457, July 2023,
               <https://www.rfc-editor.org/info/rfc9457>.
@@ -2509,18 +2542,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [RFC9847]  Salowey, J. and S. Turner, "IANA Registry Updates for TLS
               and DTLS", RFC 9847, DOI 10.17487/RFC9847, December 2025,
               <https://www.rfc-editor.org/info/rfc9847>.
-
-
-
-
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 45]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    [I-D.bu-agentproto-security-principal-binding]
               Bu, S., "Security Principal and Verifier Binding for Agent
@@ -2543,6 +2564,19 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               Internet-Draft, draft-ietf-oauth-identity-assertion-authz-
               grant-04, 21 May 2026, <https://datatracker.ietf.org/doc/
               draft-ietf-oauth-identity-assertion-authz-grant/>.
+
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 46]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
 
    [I-D.ietf-wimse-arch]
               Salowey, J. A., Rosomakho, Y., and H. Tschofenig,
@@ -2570,14 +2604,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [I-D.ietf-wimse-wpt]
               Campbell, B. and A. Schwenkschuster, "WIMSE Workload Proof
               Token", Work in Progress, Internet-Draft, draft-ietf-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 46]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
               wimse-wpt-01, 2 March 2026,
               <https://datatracker.ietf.org/doc/html/draft-ietf-wimse-
               wpt-01>.
@@ -2595,6 +2621,18 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               Internet-Draft, draft-ietf-wimse-http-signature-06, 4
               August 2026, <https://datatracker.ietf.org/doc/html/draft-
               ietf-wimse-http-signature-06>.
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 47]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
 
    [I-D.zambo-aer1]
               Zambo, B., "AER-1: A Portable Execution Receipt for AI
@@ -2626,14 +2664,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    [ASB-S3-EVIDENCE]
               ToppyMicroServices, "Linux S3 release qualification",
               2026, <https://github.com/ToppyMicroServices/agents-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 47]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
               secure-
               binding/blob/0492fbd2cd432efd7c86f8d9eed8d8c259667b4d/
               docs/s3-release-qualification.md>.
@@ -2650,6 +2680,15 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
               okutomi-agent-human-interaction-01, 1 November 2026,
               <https://datatracker.ietf.org/doc/html/draft-okutomi-
               agent-human-interaction-01>.
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 48]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
 
 Appendix A.  Context-Encoding Test Vector
 
@@ -2679,17 +2718,6 @@ Appendix A.  Context-Encoding Test Vector
 
    Expected context hex:
 
-
-
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 48]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
    53424149502d434f4e544558542d763200000d656e64706f696e745f726f6c65
    00000013636c69656e742d746c732d656e64706f696e740010696e7465726163
    74696f6e5f747970650000000d6167656e742d746f2d746f6f6c000b70726f74
@@ -2704,6 +2732,19 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
    74656d70742d313233
 
    Expected hashes:
+
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 49]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
 
    binding_context_sha256 =
      5e667cbd7d74e96d89a0cb346a68e4879da4d0335ae9a751fbb5ce9f8df1e1df
@@ -2738,14 +2779,6 @@ Appendix B.  Acceptance Tests
      | C03: Valid session proof, but | Reject                        |
      | grant_hash was computed from  |                               |
      | reserialized claims           |                               |
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 49]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
      +-------------------------------+-------------------------------+
      | C04: Valid endpoint identity, | Reject                        |
      | but D3 service value is only  |                               |
@@ -2761,6 +2794,14 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
      +-------------------------------+-------------------------------+
      | C07: Actor identity matches,  | Reject                        |
      | but the target resource or    |                               |
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 50]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
      | operation differs from D6     |                               |
      | expected policy               |                               |
      +-------------------------------+-------------------------------+
@@ -2794,14 +2835,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
      | invocation                    |                               |
      +-------------------------------+-------------------------------+
      | C14: Callback opens a new     | Reject                        |
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 50]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
      | channel instance but reuses   |                               |
      | the session proof accepted on |                               |
      | the parent channel            |                               |
@@ -2817,6 +2850,14 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
      | derived grant                 |                               |
      +-------------------------------+-------------------------------+
      | C17: Task transfer omits an   | Reject                        |
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 51]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
      | inherited condition without   |                               |
      | verified replacement          |                               |
      | authorization                 |                               |
@@ -2850,14 +2891,6 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
      | C23: Profile-authenticated    | Reject                        |
      | identity requested for TLS    |                               |
      | 0-RTT data                    |                               |
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 51]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
-
      +-------------------------------+-------------------------------+
      | C24: Gateway-authenticated    | Reject                        |
      | endpoint presented as final-  |                               |
@@ -2868,44 +2901,11 @@ Internet-Draft       Channel-Bound Agent Acceptance        December 2026
 
                        Table 5: Core acceptance cases
 
-     +================================+=============================+
-     | Case                           | Required result             |
-     +================================+=============================+
-     | O01: Same operation identifier | Reject                      |
-     | with a changed request digest  |                             |
-     +--------------------------------+-----------------------------+
-     | O02: Crash after dispatch with | Retain unresolved state; do |
-     | no authoritative outcome       | not dispatch again          |
-     +--------------------------------+-----------------------------+
-     | O03: Correction or withdrawal  | Serialize the history check |
-     | races a dependent admission    | and admission; reject an    |
-     |                                | inapplicable decision       |
-     +--------------------------------+-----------------------------+
-     | O04: Sibling delegations       | Admit only within the       |
-     | exceed a shared parent budget  | aggregate limit             |
-     +--------------------------------+-----------------------------+
-     | O05: Revoked authority or an   | Reject new admission        |
-     | authority source older than    |                             |
-     | policy allows                  |                             |
-     +--------------------------------+-----------------------------+
-     | O06: Cancellation or lease     | Retain the recorded         |
-     | loss without confirmation of   | execution uncertainty       |
-     | the external outcome           |                             |
-     +--------------------------------+-----------------------------+
-     | O07: Parser disagreement,      | Reject                      |
-     | integer overflow, or an        |                             |
-     | ambiguous default              |                             |
-     +--------------------------------+-----------------------------+
-     | H01: Human decision reused for | Reject or obtain a new      |
-     | another operation or material  | applicable decision         |
-     | outside its scope              |                             |
-     +--------------------------------+-----------------------------+
-     | H02: Approval challenge        | Reject                      |
-     | substituted between pending    |                             |
-     | operations                     |                             |
-     +--------------------------------+-----------------------------+
-     | H03: Correction or withdrawal  | Reject                      |
-     | names another author's         |                             |
+
+
+
+
+
 
 
 
@@ -2914,54 +2914,54 @@ Okutomi                   Expires 11 June 2027                 [Page 52]
 Internet-Draft       Channel-Bound Agent Acceptance        December 2026
 
 
-     | response                       |                             |
-     +--------------------------------+-----------------------------+
-     | H04: Competing corrections     | Applicability remains       |
-     | with no resolved successor     | unresolved                  |
-     +--------------------------------+-----------------------------+
-     | H05: Delegation commits only a | No successful delegation    |
-     | subset of the parent event,    |                             |
-     | child offer, and record        |                             |
-     +--------------------------------+-----------------------------+
-     | H06: Resume or takeover using  | Reject at the effect        |
-     | an old lease generation        | boundary                    |
-     +--------------------------------+-----------------------------+
-     | H07: Unknown dependency target | Do not conclude global      |
-     | or possible external progress  | deadlock from local state   |
-     +--------------------------------+-----------------------------+
-     | H08: Cross-realm contact       | Reject or disclose no       |
-     | lookup or revoked reachability | contact information         |
-     | consent                        |                             |
-     +--------------------------------+-----------------------------+
-     | H09: Valid core-only operation | Accept without a Human      |
-     | with no required Human profile | evidence claim              |
-     +--------------------------------+-----------------------------+
-     | M01: Feasible permission set   | Reject the verified-minimum |
-     | with a cheaper feasible        | claim                       |
-     | alternative                    |                             |
-     +--------------------------------+-----------------------------+
-     | M02: Implication closure       | Reject                      |
-     | contains a forbidden           |                             |
-     | permission combination         |                             |
-     +--------------------------------+-----------------------------+
-     | M03: Optimal candidate without | Require Human handling;     |
-     | permission for automatic       | issue no automatic          |
-     | execution                      | capability                  |
-     +--------------------------------+-----------------------------+
-     | M04: Changed model, incomplete | Reject                      |
-     | certificate, or exhausted      |                             |
-     | verification budget            |                             |
-     +--------------------------------+-----------------------------+
-     | M05: Reissued capability under | Reject a second admission   |
-     | an already consumed single-use |                             |
-     | mandate                        |                             |
-     +--------------------------------+-----------------------------+
-     | M06: Executor can reach        | Reject execution under this |
-     | authority wider than the       | profile                     |
-     | verified minimum               |                             |
-     +--------------------------------+-----------------------------+
-
-                    Table 6: Additional profile cases
+   +============================+=====================================+
+   | Case                       | Required result                     |
+   +============================+=====================================+
+   | O01: Same operation        | Reject                              |
+   | identifier with a changed  |                                     |
+   | request digest             |                                     |
+   +----------------------------+-------------------------------------+
+   | O02: Crash after dispatch  | Retain unresolved state; do not     |
+   | with no authoritative      | dispatch again                      |
+   | outcome                    |                                     |
+   +----------------------------+-------------------------------------+
+   | O03: Correction or         | Serialize the history check and     |
+   | withdrawal races a         | admission; reject an inapplicable   |
+   | dependent admission        | decision                            |
+   +----------------------------+-------------------------------------+
+   | O04: Sibling delegations   | Admit only within the aggregate     |
+   | exceed a shared parent     | limit                               |
+   | budget                     |                                     |
+   +----------------------------+-------------------------------------+
+   | O05: Revoked authority or  | Reject new admission                |
+   | an authority source older  |                                     |
+   | than policy allows         |                                     |
+   +----------------------------+-------------------------------------+
+   | O06: Cancellation or lease | Retain the recorded execution       |
+   | loss without confirmation  | uncertainty                         |
+   | of the external outcome    |                                     |
+   +----------------------------+-------------------------------------+
+   | O07: Parser disagreement,  | Reject                              |
+   | integer overflow, or an    |                                     |
+   | ambiguous default          |                                     |
+   +----------------------------+-------------------------------------+
+   | O08: Admission denied for  | No external effect at the           |
+   | a state-changing operation | application boundary, independently |
+   |                            | of the Actor's report               |
+   +----------------------------+-------------------------------------+
+   | O09: A telemetry collector | Prevent export and telemetry use;   |
+   | attempts to collect        | retain only evidence needed for     |
+   | execution evidence         | authorized purposes                 |
+   +----------------------------+-------------------------------------+
+   | H01: Human decision reused | Reject or obtain a new applicable   |
+   | for another operation or   | decision                            |
+   | material outside its scope |                                     |
+   +----------------------------+-------------------------------------+
+   | H02: Approval challenge    | Reject                              |
+   | substituted between        |                                     |
+   | pending operations         |                                     |
+   +----------------------------+-------------------------------------+
+   | H03: Correction or         | Reject                              |
 
 
 
@@ -2969,6 +2969,69 @@ Okutomi                   Expires 11 June 2027                 [Page 53]
 
 Internet-Draft       Channel-Bound Agent Acceptance        December 2026
 
+
+   | withdrawal names another   |                                     |
+   | author's response          |                                     |
+   +----------------------------+-------------------------------------+
+   | H04: Competing corrections | Applicability remains unresolved    |
+   | with no resolved successor |                                     |
+   +----------------------------+-------------------------------------+
+   | H05: Delegation commits    | No successful delegation            |
+   | only a subset of the       |                                     |
+   | parent event, child offer, |                                     |
+   | and record                 |                                     |
+   +----------------------------+-------------------------------------+
+   | H06: Resume or takeover    | Reject at the effect boundary       |
+   | using an old lease         |                                     |
+   | generation                 |                                     |
+   +----------------------------+-------------------------------------+
+   | H07: Unknown dependency    | Do not conclude global deadlock     |
+   | target or possible         | from local state                    |
+   | external progress          |                                     |
+   +----------------------------+-------------------------------------+
+   | H08: Cross-realm contact   | Reject or disclose no contact       |
+   | lookup or revoked          | information                         |
+   | reachability consent       |                                     |
+   +----------------------------+-------------------------------------+
+   | H09: Valid core-only       | Accept without a Human evidence     |
+   | operation with no required | claim                               |
+   | Human profile              |                                     |
+   +----------------------------+-------------------------------------+
+   | M01: Feasible permission   | Reject the verified-minimum claim   |
+   | set with a cheaper         |                                     |
+   | feasible alternative       |                                     |
+   +----------------------------+-------------------------------------+
+   | M02: Implication closure   | Reject                              |
+   | contains a forbidden       |                                     |
+   | permission combination     |                                     |
+   +----------------------------+-------------------------------------+
+   | M03: Optimal candidate     | Require Human handling; issue no    |
+   | without permission for     | automatic capability                |
+   | automatic execution        |                                     |
+   +----------------------------+-------------------------------------+
+   | M04: Changed model,        | Reject                              |
+   | incomplete certificate, or |                                     |
+   | exhausted verification     |                                     |
+   | budget                     |                                     |
+   +----------------------------+-------------------------------------+
+   | M05: Reissued capability   | Reject a second admission           |
+   | under an already consumed  |                                     |
+   | single-use mandate         |                                     |
+   +----------------------------+-------------------------------------+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 54]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
+   | M06: Executor can reach    | Reject execution under this profile |
+   | authority wider than the   |                                     |
+   | verified minimum           |                                     |
+   +----------------------------+-------------------------------------+
+
+                    Table 6: Additional profile cases
 
 Appendix C.  Implementation Status
 
@@ -3003,6 +3066,22 @@ Appendix C.  Implementation Status
    source revisions and binaries.  Its scope is a single-host reader
    using an explicitly restricted S3 fixture.
 
+
+
+
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 55]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    The Human coordination implementation includes Participants,
    Assignments, interaction history, delegation, dependencies, and
    optional reachability.  Its external ingress profile
@@ -3012,19 +3091,6 @@ Appendix C.  Implementation Status
    response together, with a separately authenticated recovery request.
    Task-Action lifecycle and reconciliation APIs are implemented as
    internal interfaces.
-
-
-
-
-
-
-
-
-
-Okutomi                   Expires 11 June 2027                 [Page 54]
-
-Internet-Draft       Channel-Bound Agent Acceptance        December 2026
-
 
    The current external Human profile supplies gateway-asserted-for-
    human evidence.  Independent Human authentication, Human-held-key
@@ -3063,6 +3129,15 @@ C.1.  Coordination State Vocabulary
 
 Author's Address
 
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 56]
+
+Internet-Draft       Channel-Bound Agent Acceptance        December 2026
+
+
    Akira Okutomi
    Individual
    Email: okutomi+ietf@pm.me
@@ -3077,4 +3152,41 @@ Author's Address
 
 
 
-Okutomi                   Expires 11 June 2027                 [Page 55]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Okutomi                   Expires 11 June 2027                 [Page 57]
