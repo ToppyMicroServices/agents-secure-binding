@@ -20,17 +20,17 @@ Human coordination, effects and telemetry are not checked here.
 Use Tamarin 1.12.0 with Maude 3.5.1 on PATH. From the repository root:
 
 ```sh
-for lemma in acceptance_has_exact_provenance nonce_single_use_within_namespace honest_acceptance; do
-  timeout 50 tamarin-prover --prove="$lemma" formal/tamarin/direct_acceptance.spthy +RTS -N2 -RTS
-done
+tamarin-prover --quit-on-warning --prove formal/tamarin/direct_acceptance.spthy +RTS -N2 -RTS
 ```
 
-| Selected lemma | Result |
+| Lemma | Result |
 | --- | --- |
 | `acceptance_has_exact_provenance` | Verified, 33 steps |
 | `nonce_single_use_within_namespace` | Verified, 26 steps |
 | `honest_acceptance` | Witness found, 12 steps |
-| `two_distinct_tasks_on_same_channel` | Timed out in the 50-second default search; no result claimed |
+| `two_distinct_tasks_on_same_channel` | Witness found, 23 steps |
 
-Each run selects one lemma; entries for unselected lemmas are not results.
-The honest acceptance witness rules out a model that rejects every operation.
+The witnesses establish that a normal request can be accepted and that two
+distinct tasks can be accepted with separate nonces on the same channel using
+the same exact grant. Model SHA-256:
+`04893b4e52482793d6357884b7cc1bacbf195959ba9e8f34e0228830a1a84c43`.
