@@ -78,9 +78,14 @@ lemma honest_acceptance: exists-trace
   "Ex v a c e n s ctx g #i. Accepted(v,a,c,e,n,s,ctx,g)@i"
 
 lemma two_distinct_tasks_on_same_channel: exists-trace
-  "Ex v a c e n1 n2 g #i #j.
+  "Ex v a c e n1 n2 g #i #j #k1 #k2 #l1 #l2.
       Accepted(v,a,c,e,n1,'scope',<'task-a','target-a','request-a'>,g)@i &
       Accepted(v,a,c,e,n2,'scope',<'task-b','target-b','request-b'>,g)@j &
-      #i < #j & not (n1 = n2)"
+      Bound(v,a,c,e,n1,<'task-a','target-a','request-a'>,g)@k1 &
+      Bound(v,a,c,e,n2,<'task-b','target-b','request-b'>,g)@k2 &
+      Challenged(v,a,c,e,n1,'scope',<'task-a','target-a','request-a'>)@l1 &
+      Challenged(v,a,c,e,n2,'scope',<'task-b','target-b','request-b'>)@l2 &
+      #l1 < #k1 & #k1 < #i & #i < #l2 & #l2 < #k2 & #k2 < #j &
+      not (n1 = n2)"
 
 end
