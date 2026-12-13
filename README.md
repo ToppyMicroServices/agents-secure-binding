@@ -46,7 +46,7 @@ profile requirements.
 | Integrate the supported Direct-Agent verifier in a Go service | Use the [v1.1.1 release](https://github.com/ToppyMicroServices/agents-secure-binding/releases/tag/v1.1.1) and its [supported APIs](docs/API_COMPATIBILITY.md). |
 | Try the local approval app | `asb-human` is an experimental preview introduced in v2.0.0-rc.3. [Download and verify a release or CI build for your computer](docs/asb-human-binary-quickstart.md#get-an-executable), or build the current source below. |
 
-To build from source, install [Go 1.26.11](https://go.dev/doc/install).
+To build from source, install [Go 1.26.12](https://go.dev/doc/install).
 If you already have this source checkout, open a terminal in its root. To get
 the default branch in a new directory, run:
 

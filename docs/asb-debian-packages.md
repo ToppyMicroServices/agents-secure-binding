@@ -28,7 +28,7 @@ run locally and do not modify cloud policies.
 
 ## Build from a reviewed source revision
 
-Use Linux amd64, initially Ubuntu 24.04, with Python 3.10+, Git, Go 1.26.11 and
+Use Linux amd64, initially Ubuntu 24.04, with Python 3.10+, Git, Go 1.26.12 and
 `dpkg`/`dpkg-deb`. The builder does not need root. Go may download its pinned
 toolchain and dependencies through the configured proxy. It performs no cloud
 or provider operations. Start from a clean checkout and use an output directory
@@ -199,7 +199,7 @@ not protect a fresh client from such a replay.
 The Debian workflow builds `0.1.0~preview.1-1` from the previous merged revision
 `b8fd28939a7385a1dab66317d085d58755df0209`, using that revision's builder in a
 separate clean checkout. It builds the requested Debian version from the
-candidate checkout, with `2.0.0~rc.3-2` as the default for the Go 1.26.11 update.
+candidate checkout, with `2.0.0~rc.3-2` as the default for the Go 1.26.12 update.
 For versions newer than the published `2.0.0~rc.3-1`, CI also installs the
 four packages from that release's SHA-256-pinned archive, submits an OFF
 proposal and runs `apt-get upgrade`. The upgraded executable must resume
