@@ -15,7 +15,7 @@ the private login URL directly. For that build, follow its bundled `USAGE.md`.
 
 You can [download and verify a prebuilt preview](asb-human-binary-quickstart.md#get-an-executable)
 on Linux x64, Windows x64 or Apple Silicon. To build from source, follow the
-[README quick start](../README.md#quick-start) to install Go 1.26.11 and open
+[README quick start](../README.md#quick-start) to install Go 1.26.12 and open
 the repository in a terminal. The first run downloads the Go dependencies.
 The following source commands work on Linux, macOS and Windows PowerShell.
 
