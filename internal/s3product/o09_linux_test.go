@@ -18,9 +18,17 @@ import (
 	"time"
 
 	lp "github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/leastprivilege"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/leastprivilege/asbbinding"
 )
 
 func TestO09S3Diagnostics(t *testing.T) {
+	pairedDiagnostics(t, false)
+}
+
+func TestO09LoopbackDiagnostics(t *testing.T) { pairedDiagnostics(t, true) }
+
+func pairedDiagnostics(t *testing.T, loopback bool) {
+	t.Helper()
 	ctx := t.Context()
 	seed := filepath.Join(t.TempDir(), "seed")
 	store, err := lp.CreateSQLiteStore(ctx, seed)
@@ -110,6 +118,14 @@ func TestO09S3Diagnostics(t *testing.T) {
 		if err := journal.Close(); err != nil {
 			t.Fatal(err)
 		}
+		if loopback {
+			func() {
+				old := os.Stderr
+				os.Stderr = sink
+				defer func() { os.Stderr = old }()
+				exerciseLoopbackServer(t, dir, &asbbinding.Operation{ID: id, MandateID: mandate.ID, Action: request.Action})
+			}()
+		}
 		var audit bytes.Buffer
 		if err := Run(ctx, []string{"inspect", "--directory", dir, "--operation", id, "--request-digest", record.RequestDigest}, &audit); err != nil {
 			t.Fatal(err)
@@ -140,7 +156,11 @@ func TestO09S3Diagnostics(t *testing.T) {
 			delete(event, "time")
 			events = append(events, event)
 		}
-		if len(events) != 2 {
+		if loopback {
+			if len(events) != 4 || len(events[3]) != 2 || events[3]["stage"] != "shutdown" || events[3]["code"] != "draining" || len(events[2]) != 2 || events[2]["stage"] != "transport" || events[2]["code"] != "server_error" {
+				t.Fatalf("unexpected loopback diagnostics: %v", events)
+			}
+		} else if len(events) != 2 {
 			t.Fatal("expected adapter and journal diagnostics")
 		}
 		for i, labels := range [][2]string{{"adapter", "rejected"}, {"execution", "outcome_unknown"}} {

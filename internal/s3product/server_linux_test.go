@@ -26,6 +26,11 @@ import (
 )
 
 func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
+	exerciseLoopbackServer(t, "", nil)
+}
+
+func exerciseLoopbackServer(t *testing.T, directory string, protected *asbbinding.Operation) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	dir := t.TempDir()
@@ -83,8 +88,13 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(dir, "store")
-	store, err := lp.CreateSQLiteStore(ctx, directory)
+	var store *lp.SQLiteStore
+	if directory == "" {
+		directory = filepath.Join(dir, "store")
+		store, err = lp.CreateSQLiteStore(ctx, directory)
+	} else {
+		store, err = lp.OpenSQLiteStore(ctx, directory)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +133,9 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: time.Second}
 	op := asbbinding.Operation{ID: namespace + "/read", MandateID: namespace + "/mandate", Action: lp.Action{Operation: "s3:GetObject", Resource: "arn:aws:s3:::asb-test-bucket/read.txt"}}
+	if protected != nil {
+		op = *protected
+	}
 	body, err := json.Marshal(asbbinding.HTTPChallengeRequest{Mode: "execute", Operation: op})
 	if err != nil {
 		t.Fatal(err)
