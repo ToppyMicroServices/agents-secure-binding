@@ -108,7 +108,7 @@ func exerciseLoopbackServer(t *testing.T, directory string, protected *asbbindin
 	}
 	address := listener.Addr().String()
 	_ = listener.Close()
-	profile := []byte(`{"schema":"asb.least-privilege.aws-s3/v1","role_arn":"arn:aws:iam::111122223333:role/asb-reader","region":"eu-west-1","credential_profile":"oidc","objects":[{"arn":"arn:aws:s3:::asb-test-bucket/read.txt","cost":1,"owner_account":"111122223333"}],"grants":[{"id":"read","policy":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::asb-test-bucket/read.txt"]}]}}],"required":["arn:aws:s3:::asb-test-bucket/read.txt"],"allowed":["arn:aws:s3:::asb-test-bucket/read.txt"],"max_response_bytes":1024}`)
+	profile := []byte(loopbackProfile)
 	cli := write("aws", []byte("#!/bin/sh\nexit 91\n"))
 	if err = os.Chmod(cli, 0o700); err != nil {
 		t.Fatal(err)
@@ -206,3 +206,5 @@ func exerciseLoopbackServer(t *testing.T, directory string, protected *asbbindin
 		t.Fatal("server did not stop")
 	}
 }
+
+const loopbackProfile = `{"schema":"asb.least-privilege.aws-s3/v1","role_arn":"arn:aws:iam::111122223333:role/asb-reader","region":"eu-west-1","credential_profile":"oidc","objects":[{"arn":"arn:aws:s3:::asb-test-bucket/read.txt","cost":1,"owner_account":"111122223333"}],"grants":[{"id":"read","policy":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::asb-test-bucket/read.txt"]}]}}],"required":["arn:aws:s3:::asb-test-bucket/read.txt"],"allowed":["arn:aws:s3:::asb-test-bucket/read.txt"],"max_response_bytes":1024}`
