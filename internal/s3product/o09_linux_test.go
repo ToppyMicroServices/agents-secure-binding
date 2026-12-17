@@ -157,8 +157,19 @@ func pairedDiagnostics(t *testing.T, loopback bool) {
 			events = append(events, event)
 		}
 		if loopback {
-			if len(events) != 4 || len(events[3]) != 2 || events[3]["stage"] != "shutdown" || events[3]["code"] != "draining" || len(events[2]) != 2 || events[2]["stage"] != "transport" || events[2]["code"] != "server_error" {
-				t.Fatalf("unexpected loopback diagnostics: %v", events)
+			if len(events) != 4 {
+				t.Fatalf("unexpected loopback diagnostic count: %d", len(events))
+			}
+			// HTTP connection logging and server shutdown run independently.
+			// Put only those two records in a fixed order for the paired comparison.
+			if events[2]["stage"] == "shutdown" {
+				events[2], events[3] = events[3], events[2]
+			}
+			for i, labels := range [][2]string{{"transport", "server_error"}, {"shutdown", "draining"}} {
+				event := events[2+i]
+				if len(event) != 2 || event["stage"] != labels[0] || event["code"] != labels[1] {
+					t.Fatalf("unexpected loopback diagnostics: %v", events)
+				}
 			}
 		} else if len(events) != 2 {
 			t.Fatal("expected adapter and journal diagnostics")
