@@ -288,8 +288,14 @@ func (h *liveProduct) start(t *testing.T) func() {
 
 func (h *liveProduct) startWithin(t *testing.T, budget time.Duration) func() {
 	t.Helper()
+	return h.startCaptured(t, budget, nil, nil)
+}
+
+func (h *liveProduct) startCaptured(t *testing.T, budget time.Duration, stdout, stderr io.Writer) func() {
+	t.Helper()
 	config := h.write(t, "config.json", liveJSON(t, h.config))
 	cmd := h.command("serve", "--config", config)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal("product process did not start")
 	}

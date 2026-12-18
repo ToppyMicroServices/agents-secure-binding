@@ -31,7 +31,7 @@ func TestWebIdentityIsExplicitRotatesAndDoesNotLeakIntoArguments(t *testing.T) {
 		}
 		t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "/untrusted/token")
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		_, err = e.assume(ctx, "operation:test", []byte(`{"Version":"2012-10-17","Statement":[]}`))
+		_, err = e.assume(ctx, []byte(`{"Version":"2012-10-17","Statement":[]}`))
 		cancel()
 		if err != nil {
 			t.Fatal(err)
@@ -82,9 +82,14 @@ func TestWebIdentityRejectsAmbiguousSourcesAndPublicToken(t *testing.T) {
 	if err := os.WriteFile(path, []byte("header.payload.signature"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// A restrictive umask must not turn this synthetic public-file test
+	// into a private-file success case.
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	if _, err := e.assume(ctx, "test", nil); err == nil {
+	if _, err := e.assume(ctx, nil); err == nil {
 		t.Fatal("public token accepted")
 	}
 	if _, err := os.Stat(cli + ".args"); !os.IsNotExist(err) {

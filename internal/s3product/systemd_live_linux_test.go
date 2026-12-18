@@ -6,6 +6,7 @@
 package s3product
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -113,14 +114,15 @@ func TestLiveSystemdIdentityRecovery(t *testing.T) {
 	}
 	selectOperation(1)
 	capability := h.authorize(t, solution)
+	window := startDiagnosticWindow(t)
 	status := <-executeAsync(t, h, capability)
 	var before lp.SQLiteStatus
 	h.admin(t, &before, "status", "--directory", h.config.StoreDirectory)
-	t.Logf("expiry_probe_http=%d operations=%d uncertain=%d seconds_after_exp=%d", status, before.Operations, before.Uncertain, int(time.Since(expires).Seconds()))
+
 	if status != http.StatusConflict {
 		t.Fatal("identity beyond the AWS clock-skew window did not leave an uncertain operation")
 	}
-	code := awaitSystemdSTSDiagnostic(t, ctx, h.operation.ID, stsExpiredCode, stsExpiredIdentityCode)
+	code := awaitSystemdSTSDiagnostic(t, ctx, window, stsExpiredCode, stsExpiredIdentityCode)
 	if before.Operations != 2 || before.Uncertain != 1 || before.Accepted != 0 {
 		t.Fatal("expired identity did not preserve consumed authority")
 	}
@@ -210,31 +212,85 @@ func assertLiveServiceIdentity(t *testing.T, pid string) {
 	}
 }
 
-func awaitSystemdSTSDiagnostic(t *testing.T, ctx context.Context, operation string, expected ...string) string {
+// The isolated runner owns this service invocation. The offline check
+// observes it from its first message, including any startup diagnostics.
+type diagnosticWindow []string
+
+func serviceInvocation(t *testing.T) diagnosticWindow {
 	t.Helper()
-	hash := sha256.Sum256([]byte(operation))
-	correlation := hex.EncodeToString(hash[:16])
+	id := systemctl(t, "show", "asb-s3.service", "--property=InvocationID", "--value")
+	if b, err := hex.DecodeString(id); err != nil || len(b) != 16 || id == strings.Repeat("0", 32) {
+		t.Fatal("missing systemd invocation")
+	}
+	return diagnosticWindow{"--namespace=asb-s3", "--quiet", "--no-pager", "_SYSTEMD_UNIT=asb-s3.service", "_SYSTEMD_INVOCATION_ID=" + id}
+}
+
+// The separate opt-in expiry probe must exclude preceding messages from
+// this same invocation. No operation ID or result is used as a lookup key.
+func startDiagnosticWindow(t *testing.T) diagnosticWindow {
+	t.Helper()
+	args := serviceInvocation(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "journalctl", append(args, "--lines=1", "--output=json", "--output-fields=__CURSOR")...).Output()
+	if err != nil || len(out) > 64<<10 {
+		t.Fatal("journal baseline unavailable")
+	}
+	if len(bytes.TrimSpace(out)) != 0 {
+		var entry struct {
+			Cursor string `json:"__CURSOR"`
+		}
+		if json.Unmarshal(out, &entry) != nil || entry.Cursor == "" {
+			t.Fatal("invalid journal cursor")
+		}
+		args = append(args, "--after-cursor="+entry.Cursor)
+	}
+	return args
+}
+
+func (w diagnosticWindow) read(t *testing.T, ctx context.Context) []byte {
+	t.Helper()
+	raw, err := exec.CommandContext(ctx, "journalctl", append(w, "--output=cat", "--lines=33")...).Output()
+	if err != nil || len(raw) > 64<<10 || bytes.Count(raw, []byte{'\n'}) > 32 {
+		t.Fatal("bounded service diagnostics unavailable or incomplete")
+	}
+	return raw
+}
+
+func (w diagnosticWindow) checkStopped(t *testing.T, want ...string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	for {
+		raw := w.read(t, ctx)
+		if bytes.Count(raw, []byte{'\n'}) >= len(want) {
+			checkO09Events(t, raw, want...)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("missing required journal events")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func awaitSystemdSTSDiagnostic(t *testing.T, ctx context.Context, window diagnosticWindow, expected ...string) string {
+	t.Helper()
 	deadline, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var decoded, matched int
+	var decoded int
 	observed := "none"
 	logged := false
 	for deadline.Err() == nil {
-		raw, err := exec.CommandContext(deadline, "journalctl", "--namespace=asb-s3", "--unit=asb-s3.service", "--no-pager", "--output=cat", "--lines=32").Output()
-		if err != nil || len(raw) > 64<<10 {
-			t.Fatal("bounded service diagnostics unavailable")
-		}
-		decoded, matched = 0, 0
+		raw := window.read(t, deadline)
+		decoded = 0
 		for _, line := range strings.Split(string(raw), "\n") {
 			var event diagnosticEvent
 			if json.Unmarshal([]byte(line), &event) != nil {
 				continue
 			}
 			decoded++
-			if event.Correlation != correlation {
-				continue
-			}
-			matched++
 			if event.Stage != "sts" {
 				continue
 			}
@@ -246,7 +302,7 @@ func awaitSystemdSTSDiagnostic(t *testing.T, ctx context.Context, operation stri
 				observed = "other"
 			}
 			if !logged {
-				t.Logf("sts_diagnostic time=%s correlation=%s role_session_name=asb-%s code=%s", event.Time.UTC().Format(time.RFC3339Nano), correlation, correlation, observed)
+				t.Logf("sts_diagnostic code=%s", observed)
 				if cli := event.CLI; cli != nil {
 					label := func(value string, allowed ...string) string {
 						if slices.Contains(allowed, value) {
@@ -272,6 +328,6 @@ func awaitSystemdSTSDiagnostic(t *testing.T, ctx context.Context, operation stri
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Fatalf("expected STS diagnostic unavailable: decoded_events=%d matching_operation=%d bounded_sts_code=%s", decoded, matched, observed)
+	t.Fatalf("expected STS diagnostic unavailable: decoded_events=%d bounded_sts_code=%s", decoded, observed)
 	return ""
 }

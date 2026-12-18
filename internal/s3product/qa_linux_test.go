@@ -105,11 +105,12 @@ func TestDiagnosticsAreBoundedAndRedactUntrustedText(t *testing.T) {
 	execute := d.executor(func(context.Context, string, lp.Request, lp.Solution) (lp.EffectResult, error) {
 		return lp.EffectResult{}, errors.New(secret)
 	})
-	_, _ = execute(t.Context(), secret, lp.Request{}, lp.Solution{})
-	d.Close()
-	if strings.Contains(output.String(), secret) || !strings.Contains(output.String(), `"stage":"adapter"`) || !strings.Contains(output.String(), `"correlation":`) {
-		t.Fatal("diagnostic did not preserve safe classification")
+	for range 100 {
+		_, _ = execute(t.Context(), secret, lp.Request{}, lp.Solution{})
 	}
+	d.emit("shutdown", "draining")
+	d.Close()
+	checkO09Events(t, output.Bytes(), "shutdown/draining")
 }
 
 type failOnceDiagnosticWriter struct {
@@ -133,7 +134,7 @@ func TestDiagnosticsRetainSuppressedCountAfterWriteFailure(t *testing.T) {
 	d.mu.Lock()
 	d.suppressed = 7
 	d.mu.Unlock()
-	d.emit("transport", "server_error", "")
+	d.emit("transport", "server_error")
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		d.mu.Lock()
@@ -147,7 +148,7 @@ func TestDiagnosticsRetainSuppressedCountAfterWriteFailure(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	d.emit("transport", "server_error", "")
+	d.emit("transport", "server_error")
 	d.Close()
 	var event diagnosticEvent
 	if err := json.Unmarshal(output.Bytes(), &event); err != nil {
@@ -175,7 +176,7 @@ func TestBlockedDiagnosticsBoundEmissionAndShutdown(t *testing.T) {
 	var release sync.Once
 	unblock := func() { release.Do(func() { close(output.release) }) }
 	t.Cleanup(func() { unblock(); d.Close() })
-	d.emit("transport", "server_error", "")
+	d.emit("transport", "server_error")
 	select {
 	case <-output.started:
 	case <-time.After(2 * time.Second):
@@ -185,7 +186,7 @@ func TestBlockedDiagnosticsBoundEmissionAndShutdown(t *testing.T) {
 	go func() {
 		defer close(emitted)
 		for range 10000 {
-			d.emit("transport", "server_error", "")
+			d.emit("transport", "server_error")
 		}
 	}()
 	select {
@@ -200,7 +201,7 @@ func TestBlockedDiagnosticsBoundEmissionAndShutdown(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("blocked diagnostics stalled shutdown")
 	}
-	d.emit("transport", "server_error", "") // Closed queues reject new events.
+	d.emit("transport", "server_error") // Closed queues reject new events.
 	unblock()
 	select {
 	case <-d.done:

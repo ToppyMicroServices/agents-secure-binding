@@ -23,6 +23,7 @@ def main():
             "TestOfflineProductMaximumConfiguration",
             "TestOfflineProductRestoreSignal",
             "TestOfflineProductIdentityRotation",
+            "TestOfflineProductO09Diagnostics",
         ],
         "qa-systemd.txt": ["TestOfflineSystemdLifecycle"],
         "qa-boot.txt": ["TestOfflineSystemdBoot"],
@@ -41,6 +42,21 @@ def main():
     events = [json.loads(line) for line in core.read_text().splitlines()] if core.is_file() else []
     passed = {event.get("Test") for event in events if event.get("Action") == "pass"}
     for name in [
+        "TestUncertainEffectNeedsAuthoritativeReconciliation",
+        "TestO08AdmissionAtEffectBoundary",
+        "TestO08AdmissionAtEffectBoundary/revoked",
+        "TestO08AdmissionAtEffectBoundary/changed_policy",
+        "TestO08AdmissionAtEffectBoundary/success",
+        "TestO08AdmissionAtEffectBoundary/lost_reply",
+        "TestO09OutboundProjection",
+        "TestO09S3Diagnostics",
+        "TestO09LoopbackDiagnostics",
+        "TestO09CaptureControls",
+        "TestProductServerRequiresMutualTLSAndASBProof",
+        "TestO09AuthorizedServeDiagnostics",
+        "TestO09AuthorizedServeDiagnostics/SUCCEEDED",
+        "TestO09AuthorizedServeDiagnostics/FAILED",
+        "TestO09AuthorizedServeDiagnostics/UNKNOWN",
         "TestSQLiteMonitoringDoesNotWaitForWriter",
         "TestSQLiteMonitoringRejectsSealedAndChangedNamespace",
         "TestSQLiteLockCancellationRecovers",
@@ -61,6 +77,9 @@ def main():
     source = directory / "source-commit.txt"
     commit = source.read_text().strip() if source.is_file() else ""
     checks["source_commit"] = bool(re.fullmatch(r"[0-9a-f]{40}", commit))
+    stamp = directory / "vcs.txt"
+    lines = stamp.read_text().splitlines() if stamp.is_file() else []
+    checks["binary_vcs"] = len(lines) == 2 and set(lines) == {f"vcs.revision={commit}", "vcs.modified=false"}
     binary, manifest = directory / "asb-s3", directory / "binary.sha256"
     checks["binary_sha256"] = binary.is_file() and manifest.is_file() and digest(binary) == manifest.read_text().split()[0]
     hashes = {path.name: digest(path) for path in sorted(directory.iterdir()) if path.is_file() and not path.is_symlink() and path.name != "qa-result.json"}

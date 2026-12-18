@@ -23,7 +23,7 @@ func TestCLICancellationStopsChildGroupAndRemovesIdentity(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := e.assume(ctx, "operation:cancel", nil); done <- err }()
+	go func() { _, err := e.assume(ctx, nil); done <- err }()
 	until := time.Now().Add(5 * time.Second)
 	var pid int
 	for time.Now().Before(until) {
@@ -86,7 +86,7 @@ func TestCLILaunchAndDeadlineDiagnostics(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 			defer cancel()
-			_, err := e.assume(ctx, "operation:process-diagnostic", nil)
+			_, err := e.assume(ctx, nil)
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("process failure changed its error contract: %v", err)
 			}

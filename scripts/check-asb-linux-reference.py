@@ -38,7 +38,7 @@ OFFLINE_TESTS = {
     "qa-product.txt": [
         "TestOfflineProductActiveStopAndCrash", "TestOfflineProductResourceQualification",
         "TestOfflineProductMaximumConfiguration", "TestOfflineProductRestoreSignal",
-        "TestOfflineProductIdentityRotation",
+        "TestOfflineProductIdentityRotation", "TestOfflineProductO09Diagnostics",
     ],
     "qa-systemd.txt": ["TestOfflineSystemdLifecycle"],
     "qa-boot.txt": ["TestOfflineSystemdBoot"],
@@ -55,9 +55,19 @@ CORE_TESTS = {
     MODULE + "internal/s3product": [
         "TestConnectionLimitBoundsAcceptAndRecovers", "TestConnectionCyclesReleaseDescriptorsAndGoroutines",
         "TestDiagnosticsAreBoundedAndRedactUntrustedText", "TestJournalFailureIsDiagnosableWithoutChangingUnknown",
+        "TestO09S3Diagnostics", "TestO09LoopbackDiagnostics", "TestO09CaptureControls",
+        "TestProductServerRequiresMutualTLSAndASBProof", "TestO09AuthorizedServeDiagnostics",
+        "TestO09AuthorizedServeDiagnostics/SUCCEEDED", "TestO09AuthorizedServeDiagnostics/FAILED",
+        "TestO09AuthorizedServeDiagnostics/UNKNOWN",
+    ],
+    MODULE + "pkg/leastprivilege/asbbinding": [
+        "TestUncertainEffectNeedsAuthoritativeReconciliation", "TestO08AdmissionAtEffectBoundary",
+        "TestO08AdmissionAtEffectBoundary/revoked", "TestO08AdmissionAtEffectBoundary/changed_policy",
+        "TestO08AdmissionAtEffectBoundary/success", "TestO08AdmissionAtEffectBoundary/lost_reply",
     ],
     MODULE + "pkg/leastprivilege/awsiam": [
         "TestProviderDiagnosticStagesDiscardPrivateText", "TestCLICancellationStopsChildGroupAndRemovesIdentity",
+        "TestO09OutboundProjection",
     ],
 }
 LIMITATIONS = {
@@ -174,7 +184,7 @@ def validate_offline(directory, commit, installed):
             report.get("status") == "passed" and report.get("source_commit") == commit,
             "offline report did not pass for this source")
     checks = report.get("checks")
-    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "core:no_failure"}
+    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "binary_vcs", "core:no_failure"}
     required_checks.update(name + ":no_failure" for name in OFFLINE_TESTS)
     required_checks.update(test for tests in OFFLINE_TESTS.values() for test in tests)
     required_checks.update(test for tests in CORE_TESTS.values() for test in tests)
@@ -185,7 +195,7 @@ def validate_offline(directory, commit, installed):
                 "organization_deployment_qualified", "long_term_leak_absence_proven"):
         require(report.get(key) is False, "offline scope differs")
     files = report.get("files_sha256")
-    required = {*OFFLINE_TESTS, "tests.jsonl", "asb-s3", "source-commit.txt", "binary.sha256"}
+    required = {*OFFLINE_TESTS, "tests.jsonl", "asb-s3", "source-commit.txt", "binary.sha256", "vcs.txt"}
     require(isinstance(files, dict) and required <= set(files), "missing offline artifacts")
     for name, expected in files.items():
         require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name) and
@@ -194,6 +204,9 @@ def validate_offline(directory, commit, installed):
         require(digest(directory / name) == expected, "offline artifact hash mismatch")
     require(regular_bytes(directory / "source-commit.txt").decode().strip() == commit,
             "offline source differs")
+    stamp = regular_bytes(directory / "vcs.txt").decode().splitlines()
+    require(len(stamp) == 2 and set(stamp) == {f"vcs.revision={commit}", "vcs.modified=false"},
+            "binary revision or clean checkout evidence differs")
     passed_go_tests(regular_bytes(directory / "tests.jsonl"), CORE_TESTS)
     binary = digest(directory / "asb-s3")
     require(digest(installed) == binary and
@@ -211,6 +224,10 @@ def validate_offline(directory, commit, installed):
         r"no_new_privileges=true effective_capabilities_zero=true executable_sha256=([0-9a-f]{64})",
         regular_bytes(directory / "qa-systemd.txt").decode())
     require(len(runtime) == 1 and runtime[0][2] == binary, "live service identity missing or differs")
+    journal = regular_bytes(directory / "qa-systemd.txt").decode()
+    for marker in ("O09 namespaced journal matched both expected events",
+                   "O09 namespaced journal matched both retained outcomes"):
+        require(journal.count(marker) == 1, "missing or duplicate offline journal observation")
     return {"scope": "offline-s3-systemd", "source_commit": commit, "binary_sha256": binary,
             "offline_report_sha256": digest(directory / "qa-result.json"),
             "live_main_pid": int(runtime[0][0]), "service_uid": int(runtime[0][1]),
