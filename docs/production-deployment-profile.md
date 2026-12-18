@@ -65,8 +65,8 @@ The request type contains no attestation result. Both the locally derived
 binding and the Agent-signed session proof must omit
 `attestation_binder_sha256`; a non-empty value is rejected. Software-only
 replay keys use the domain `asb.production.software-only.v1`, separate from the
-attested profile. Replay expiry is bounded by the earlier grant or session
-proof expiry.
+attested profile. Replay expiry uses the earlier skew-adjusted grant or
+session proof expiry.
 
 Use the attested profile instead when the relying party must verify a platform
 or workload measurement across an administrative boundary, enforce firmware
@@ -132,17 +132,33 @@ resource changes the accepted context and causes the session proof to fail.
 
 ## Trust and revocation
 
-`production.Profile` loads two snapshots for each request:
+Both production profiles read the following sources before attempting the
+replay commit. A successful commit requires another read of each source and
+verification of the same signed tokens before returning an identity.
 
-1. the Manager snapshot verifies the grant issuer, audience, algorithm, `kid`,
-   signature, lifetime, and grant `jti` revocation state; and
-2. the Agent snapshot verifies the session proof issuer, audience, algorithm,
+1. The Manager snapshot verifies the grant issuer, audience, algorithm, `kid`,
+   signature, lifetime, and grant `jti` revocation state.
+2. The Agent snapshot verifies the session proof issuer, audience, algorithm,
    `kid`, signature, lifetime, and proof `jti` revocation state.
 
 A trust-source error, unknown key, disabled key, revoked token, missing key, or
 role collision rejects the action. A deployment may implement `TrustSource`
 with an atomically replaced local snapshot or a remote registry, but it must
 return an error rather than silently using unbounded stale data.
+
+Budget for two reads per authority on the successful path. A change visible
+on the second read can reject an in-flight request even after Redis has
+recorded it. This includes a signature that no longer verifies under a
+replacement key with the same ID. The replay mark remains consumed. For a
+planned rotation, keep the old key trusted under its own ID during the
+overlap window.
+
+Exposure alone does not notify a verifier. Disable the affected role's key
+and propagate the updated trust state to all verifiers. The final reads are
+sequential and independent. An update arriving after a role's last read may
+miss that request. A static configuration needs explicit replacement and
+cannot update an in-flight copy. No check provides instantaneous global
+invalidation or reverses a completed operation.
 
 ## Attestation policy
 
@@ -158,7 +174,10 @@ contains:
 
 `production.SignedAttestationPolicy` verifies the Ed25519 signature, trusted
 and enabled verifier key, policy ID, measurement allowlist, binder, maximum age,
-future skew, and expiry. Missing or stale results fail closed. This profile
+future skew, and expiry. The attested profile calls its attestation policy
+again after the post-commit token checks. The policy must consult current
+verifier-key state to observe disablement during a request. Missing or
+stale results fail closed. This profile
 authenticates an appraisal result; evidence acquisition and hardware-specific
 appraisal remain deployment responsibilities.
 
@@ -192,7 +211,10 @@ replay := identitypolicy.NewSetNXReplayCache(ctx, redisStore)
 chain, and must not set `InsecureSkipVerify`. Redis ACL credentials or a client
 certificate may be used. Replay input is hashed before becoming a Redis key.
 The atomic key covers the grant hash, audience, exact action context, and
-verifier nonce; the TTL is the earliest grant, proof, or attestation expiry.
+verifier nonce within a profile namespace. Retain it until the earlier of
+the grant and proof expiries, each extended by that role's clock skew.
+A shorter, renewable attestation must not retire the mark. The adapter rounds
+the TTL up to whole milliseconds before sending `PX`.
 Connection, TLS, authentication, protocol, timeout, and store errors all reject
 the action. An insufficient `WAIT` acknowledgement also rejects the action. The
 write may already exist after that rejection. No local replay fallback is used.
@@ -206,17 +228,20 @@ consistent conditional-insert backend instead of relying on Redis replication.
 
 ## Consumer transaction
 
-The acceptance order is:
+The attested consumer follows this order.
 
-1. strictly parse and canonicalize the protected action;
-2. derive the expected binding from the accepted mTLS session, peer
-   certificate, action, and verifier nonce;
-3. load current role-specific trust and revocation snapshots;
-4. authenticate grant and session proof and enforce confirmation-key binding;
-5. compare D3-D6 application policy and every expected binding field;
-6. authenticate and appraise the signed attestation result;
-7. atomically commit shared replay state; and
-8. pass the minimal accepted identity projection to the consumer's idempotent
+1. Strictly parse and canonicalize the protected action.
+2. Derive the expected binding from the accepted mTLS session, peer
+   certificate, action, and verifier nonce.
+3. Load current role-specific trust and revocation snapshots.
+4. Authenticate grant and session proof and enforce confirmation-key binding.
+5. Compare D3-D6 application policy and every expected binding field.
+6. Authenticate and appraise the signed attestation result.
+7. Atomically commit shared replay state and require the configured replica
+   acknowledgements.
+8. Refresh Manager and Agent trust, reverify both tokens and local policy,
+   recheck attestation, and confirm freshness and request validity.
+9. Pass the minimal accepted identity projection to the consumer's idempotent
    outcome store.
 
 The ASB replay commit is an identity-acceptance boundary, not an application

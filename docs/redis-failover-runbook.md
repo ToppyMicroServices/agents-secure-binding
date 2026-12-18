@@ -48,6 +48,16 @@ window but does not make Redis a strongly consistent CP store and cannot prove
 zero replay across every failover. If zero lost replay writes are mandatory,
 replace the replay backend with a strongly consistent conditional-insert store.
 
+For a primary with two replicas, a `WAIT 1` reply does not identify the
+replica that will be promoted. The other replica can still be missing the
+mark. In a fixed topology with no other data loss, `WAIT 2` covers either
+candidate at the cost of refusing new writes while only one replica remains.
+This reasoning assumes a single writable primary, retained copies and one
+primary failure. It gives no guarantee for partitions, restoration of stale
+snapshots, eviction or a second failure. The [Quint model](../formal/quint/README.md#distributed-replay)
+checks these bounds, including the availability cost. The Sentinel gate
+below exercises a particular election with `WAIT 1`.
+
 ## Real failover gate
 
 ### Reproducible Sentinel gate

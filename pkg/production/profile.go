@@ -174,16 +174,15 @@ func (p Profile) Verify(ctx context.Context, req VerifyRequest) (AcceptedIdentit
 		return AcceptedIdentity{}, err
 	}
 
-	verified, err := verifyIdentity(
-		ctx,
-		p.GrantAuthority,
-		p.BindingAuthority,
-		p.IdentityPolicy,
-		req.GrantJWT,
-		req.SessionBindingJWT,
-		req.ExpectedBinding,
-		now,
-	)
+	check := identityCheck{
+		grantAuthority:   p.GrantAuthority,
+		bindingAuthority: p.BindingAuthority,
+		policy:           p.IdentityPolicy,
+		grantJWT:         req.GrantJWT,
+		bindingJWT:       req.SessionBindingJWT,
+		expectedBinding:  req.ExpectedBinding,
+	}
+	verified, err := check.verify(ctx, now)
 	if err != nil {
 		return AcceptedIdentity{}, err
 	}
@@ -213,7 +212,7 @@ func (p Profile) Verify(ctx context.Context, req VerifyRequest) (AcceptedIdentit
 		return AcceptedIdentity{}, fmt.Errorf("commit replay state: %w", err)
 	}
 
-	if err := validateAcceptanceTime(ctx, clock(), verified, p.GrantAuthority.ClockSkew, p.BindingAuthority.ClockSkew); err != nil {
+	if err := check.recheck(ctx, clock, verified); err != nil {
 		return AcceptedIdentity{}, err
 	}
 
@@ -248,21 +247,36 @@ type verifiedIdentity struct {
 	assertion  identitypolicy.Assertion
 }
 
-func verifyIdentity(
-	ctx context.Context,
-	grantAuthority AuthorityPolicy,
-	bindingAuthority AuthorityPolicy,
-	policy identitypolicy.Policy,
-	grantJWT string,
-	bindingJWT string,
-	expectedBinding identitypolicy.Binding,
-	now time.Time,
-) (verifiedIdentity, error) {
+type identityCheck struct {
+	grantAuthority   AuthorityPolicy
+	bindingAuthority AuthorityPolicy
+	policy           identitypolicy.Policy
+	grantJWT         string
+	bindingJWT       string
+	expectedBinding  identitypolicy.Binding
+}
+
+// A replay commit can outlast a trust update. Read both sources again and
+// reauthenticate the same tokens, including signatures in case a key was
+// replaced under the same ID. Failure leaves the replay mark in place.
+func (c identityCheck) recheck(ctx context.Context, clock func() time.Time, verified verifiedIdentity) error {
+	now := clock()
+	if err := validateAcceptanceTime(ctx, now, verified, c.grantAuthority.ClockSkew, c.bindingAuthority.ClockSkew); err != nil {
+		return err
+	}
+	if _, err := c.verify(ctx, now); err != nil {
+		return fmt.Errorf("recheck identity: %w", err)
+	}
+	return validateAcceptanceTime(ctx, clock(), verified, c.grantAuthority.ClockSkew, c.bindingAuthority.ClockSkew)
+}
+
+func (c identityCheck) verify(ctx context.Context, now time.Time) (verifiedIdentity, error) {
+	grantAuthority, bindingAuthority := c.grantAuthority, c.bindingAuthority
 	grantOpts, err := jwtOptions(ctx, grantAuthority, now)
 	if err != nil {
 		return verifiedIdentity{}, fmt.Errorf("grant authority: %w", err)
 	}
-	grant, err := clients.VerifyIdentityGrantJWT(grantJWT, grantOpts)
+	grant, err := clients.VerifyIdentityGrantJWT(c.grantJWT, grantOpts)
 	if err != nil {
 		return verifiedIdentity{}, fmt.Errorf("verify grant: %w", err)
 	}
@@ -274,7 +288,7 @@ func verifyIdentity(
 	if err != nil {
 		return verifiedIdentity{}, fmt.Errorf("binding authority: %w", err)
 	}
-	statement, err := clients.VerifySessionBindingJWT(bindingJWT, bindingOpts)
+	statement, err := clients.VerifySessionBindingJWT(c.bindingJWT, bindingOpts)
 	if err != nil {
 		return verifiedIdentity{}, fmt.Errorf("verify session binding: %w", err)
 	}
@@ -291,7 +305,7 @@ func verifyIdentity(
 	if err != nil {
 		return verifiedIdentity{}, fmt.Errorf("bind grant to session: %w", err)
 	}
-	if err := policy.ValidateAssertion(assertion, expectedBinding, time.Time{}); err != nil {
+	if err := c.policy.ValidateAssertion(assertion, c.expectedBinding, time.Time{}); err != nil {
 		return verifiedIdentity{}, fmt.Errorf("verify expected identity: %w", err)
 	}
 	return verifiedIdentity{verifiedAt: now, grant: grant, statement: statement, assertion: assertion}, nil

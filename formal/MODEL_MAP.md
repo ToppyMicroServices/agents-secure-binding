@@ -43,6 +43,28 @@ attestation result and the in-process `MemoryReplayCache`. The lost reply
 represents uncertainty about an actual insert. No store rollback, durable
 restart, multi-replica agreement or application effect is assumed.
 
+## Production Direct-Agent v1
+
+[SSOT §§12, 16, 17, 22 and 25](../docs/SSOT.md) and the
+[production profiles](../docs/production-deployment-profile.md) define
+the supported path. The replay key covers the profile, grant hash,
+audience, request context and nonce. The models assume distinct keys per
+role. A verifier learns of disablement only through its configured sources.
+
+| Requirement | Model evidence | Independent Go observation |
+| --- | --- | --- |
+| SP-03, one shared mark and fail-closed storage | [Quint](quint/README.md#distributed-replay) checks confirmation, interrupted waits and conditional single use. [Tamarin](tamarin/README.md#production-key-exposure) requires a confirmed copy before return. | [Redis tests](../pkg/production/redis_test.go) observe TLS commands, one winner out of 20, the returned identity for thresholds 0/1/2, and duplicate rejection by a fresh cache after a lost or short reply. |
+| §17, retention during the accepted lifetime | Quint fixes the retention interval. Arithmetic is checked separately. | `TestRedisSetNXStoreRoundsReplayTTLUp` reads the actual `PX` argument. `TestProductionInitialFreshnessUsesEachAuthoritySkew` checks the chosen deadline. `TestProfileReplaySurvivesAttestationRefresh` checks renewal. |
+| §§16–17 and SP-07, trust changes and role separation | Tamarin checks conditional signature provenance for Manager, Agent and attester. Quint models one role's visible cutoff. | [Trust tests](../pkg/production/acceptance_trust_test.go) switch source state after the mark, check the identity and error, then retry after restoring trust. Cases include disablement, overlap, replacement, revoked token ID, source outage and unchanged trust. |
+| SP-01, attested result and final freshness | Tamarin requires appraisal in the selected profile. | The attested fixture disables the verifier key after commit. [Deadline tests](../pkg/production/acceptance_deadline_test.go) observe cancellation and expiry during refresh. |
+
+The TLS fixture speaks a local subset of RESP. The separate
+[Redis Sentinel gate](../docs/redis-failover-runbook.md#reproducible-sentinel-gate)
+tests an actual election. Neither a successful election nor a `WAIT 1`
+reply establishes durability across arbitrary promotions. The models do
+not cover the operation journal, application effects or global revocation
+propagation. A fresh challenge may be necessary after an uncertain commit.
+
 ## Durable gate target
 
 `tla/DurableGate.tla` has no current implementation mapping in this repository.

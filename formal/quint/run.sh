@@ -20,3 +20,16 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
 # This separate search must find a successful return and a rejected duplicate.
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'phase.get(1) == "duplicate" and accepted == Set(2)'
+
+spec="$dir/DistributedReplay.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants confirmedBeforeReturn noOrphanWait retainedMarks singleUseIfRetained \
+        noReturnAfterDisable noAckLossWithBothReplicas
+
+# Check both the qualified failover and the boundary of the guarantee.
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'required == 1 and primary == 1 and accepted == Set(1) and marks.get(1) == 1 and marks.get(2) == 0 and phase.get(2) == "duplicate"'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'required == 1 and accepted == Set(1) and history.lost == Set(1) and marks.get(primary) == 0'
