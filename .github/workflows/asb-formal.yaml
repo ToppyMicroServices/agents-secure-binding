@@ -9,8 +9,11 @@ on:
       - "formal/tamarin/**"
       - "docs/SSOT.md"
       - "docs/draft06-a2a-profile.md"
+      - "docs/production-deployment-profile.md"
+      - "docs/redis-failover-runbook.md"
       - "pkg/clients/identity_jwt*.go"
       - "pkg/atls/identitypolicy/**"
+      - "pkg/production/**"
   push:
     branches: [main]
     paths:
@@ -19,8 +22,11 @@ on:
       - "formal/tamarin/**"
       - "docs/SSOT.md"
       - "docs/draft06-a2a-profile.md"
+      - "docs/production-deployment-profile.md"
+      - "docs/redis-failover-runbook.md"
       - "pkg/clients/identity_jwt*.go"
       - "pkg/atls/identitypolicy/**"
+      - "pkg/production/**"
   workflow_dispatch:
 
 permissions:
@@ -63,7 +69,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Prove direct acceptance and check witnesses
+      - name: Prove direct acceptance and key exposure properties
         shell: bash
         run: |
           tools="$RUNNER_TEMP/tamarin-tools"

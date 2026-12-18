@@ -5,22 +5,22 @@
 set -eu
 
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-output=$(tamarin-prover --quit-on-warning --stop-on-trace=SEQDFS --prove \
-    "$dir/direct_acceptance.spthy" +RTS -N2 -RTS 2>&1) || {
-    printf '%s\n' "$output" >&2
-    exit 1
-}
 
-# Tamarin can exit successfully with incomplete or falsified lemmas.
-# Require the expected quantifier for every obligation in the final summary.
-printf '%s\n' "$output" | awk '
+check_theory() {
+    output=$(tamarin-prover --quit-on-warning --stop-on-trace=SEQDFS --prove \
+        "$dir/$1" +RTS -N2 -RTS 2>&1) || {
+        printf '%s\n' "$output" >&2
+        exit 1
+    }
+
+    # Tamarin can exit successfully with incomplete or falsified lemmas.
+    # Require the expected quantifier for every obligation in this summary.
+    printf '%s\n' "$output" | awk -v universal="$2" -v witnesses="$3" '
     BEGIN {
-        expected["acceptance_has_exact_provenance"] = "(all-traces):"
-        expected["nonce_single_commit_within_namespace"] = "(all-traces):"
-        expected["nonce_single_use_within_namespace"] = "(all-traces):"
-        expected["honest_acceptance"] = "(exists-trace):"
-        expected["concurrent_checks_before_commit"] = "(exists-trace):"
-        expected["two_distinct_tasks_on_same_channel"] = "(exists-trace):"
+        count = split(universal, names)
+        for (i = 1; i <= count; i++) expected[names[i]] = "(all-traces):"
+        count = split(witnesses, names)
+        for (i = 1; i <= count; i++) expected[names[i]] = "(exists-trace):"
     }
     /^summary of summaries:/ { summary = 1 }
     summary { print }
@@ -37,4 +37,16 @@ printf '%s\n' "$output" | awk '
         }
         exit failed
     }
-'
+    '
+}
+
+check_theory direct_acceptance.spthy \
+    "acceptance_has_exact_provenance nonce_single_commit_within_namespace nonce_single_use_within_namespace" \
+    "honest_acceptance concurrent_checks_before_commit two_distinct_tasks_on_same_channel"
+
+check_theory key_exposure.spthy \
+    "independent_role_secrets grant_origin_until_manager_exposure proof_origin_until_agent_exposure \
+     result_origin_until_attester_exposure acceptance_requires_confirmation_and_refresh \
+     attested_return_requires_appraisal_and_refresh no_refresh_after_local_disable lost_reply_precludes_acceptance" \
+    "honest_software_return honest_attested_return exposure_before_notice copied_without_reply \
+     manager_notice_during_commit agent_notice_during_commit attester_notice_during_commit notice_after_own_read"

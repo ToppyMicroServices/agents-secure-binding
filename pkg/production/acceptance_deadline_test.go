@@ -28,7 +28,7 @@ func TestProductionProfilesRecheckAcceptanceDeadline(t *testing.T) {
 			name = "software-only"
 		}
 		t.Run(name, func(t *testing.T) {
-			for _, stage := range []string{"trust lookup", "replay commit"} {
+			for _, stage := range []string{"trust lookup", "replay commit", "trust refresh"} {
 				for _, failure := range []string{"binding expires", "request cancelled", "clock unavailable", attestationExpiresCase} {
 					if softwareOnly && failure == attestationExpiresCase {
 						continue
@@ -66,11 +66,13 @@ func TestProductionProfilesRecheckAcceptanceDeadline(t *testing.T) {
 						}
 						grantAuthority := fixture.profile.GrantAuthority
 						replay := identitypolicy.ReplayCache(fixture.replay)
-						if stage == "trust lookup" {
+						if stage != "replay commit" {
 							trust := grantAuthority.TrustSource
 							grantAuthority.TrustSource = trustSourceFunc(func(ctx context.Context) (TrustSnapshot, error) {
 								snapshot, err := trust.Snapshot(ctx)
-								advance()
+								if stage == "trust lookup" || fixture.replay.count() == 1 {
+									advance()
+								}
 								return snapshot, err
 							})
 						} else {
@@ -97,7 +99,7 @@ func TestProductionProfilesRecheckAcceptanceDeadline(t *testing.T) {
 							t.Fatalf("Verify() = (%+v, %v), want empty identity and %v", accepted, err, want)
 						}
 						wantCommits := 0
-						if stage == "replay commit" {
+						if stage != "trust lookup" {
 							wantCommits = 1
 						}
 						if got := fixture.replay.count(); got != wantCommits {

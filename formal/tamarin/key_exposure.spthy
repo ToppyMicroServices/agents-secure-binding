@@ -1,0 +1,227 @@
+/* Copyright (c) 2026 ToppyMicroServices OÜ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+theory ASB_Production_Key_Exposure
+begin
+
+builtins: signing, hashing
+
+/* One admission per fresh namespace. The public context abstracts the
+ * verifier's authenticated channel, request and nonce. The role keys are
+ * independent. Expose releases a symbolic key without changing local trust.
+ * Disable is a separate, monotonic update visible to this verifier.
+ */
+rule Setup:
+  [ Fr(~v), Fr(~m), Fr(~a), Fr(~ctx) ]
+  --[ Role(~v,'manager',~m), Role(~v,'agent',~a) ]->
+  [ !Key(~v,'manager',~m), !Key(~v,'agent',~a),
+    !Expected(~v,pk(~m),pk(~a),~ctx), Configure(~v),
+    Live(~v,'manager','initial'), Live(~v,'agent','initial'),
+    Out(<~v,pk(~m),pk(~a),~ctx>) ]
+
+/* Local configuration selects exactly one profile. The attester signs a
+ * result for this context. Evidence collection and appraisal are assumed. */
+rule Software_Only:
+  [ Configure(v) ]
+  -->
+  [ Software(v) ]
+
+rule Attested:
+  [ Configure(v), Fr(~t) ]
+  --[ Role(v,'attester',~t) ]->
+  [ !Key(v,'attester',~t), AppraisalKey(v,pk(~t)),
+    Live(v,'attester','initial'), Out(pk(~t)) ]
+
+rule Appraise:
+  [ !Key(v,'attester',t), !Expected(v,mp,ap,ctx) ]
+  --[ Appraised(v,ctx) ]->
+  [ Out(sign(<'asb-attestation',v,ctx>,t)) ]
+
+rule Expose:
+  [ !Key(v,role,k) ]
+  --[ Exposed(v,role) ]->
+  [ Out(k) ]
+
+rule Disable:
+  [ Live(v,role,stage) ]
+  --[ Disabled(v,role) ]->
+  [ !Off(v,role) ]
+
+rule Issue:
+  let payload = <'asb-grant',v,ap>
+      grant = <payload,sign(payload,m)>
+  in
+  [ !Key(v,'manager',m), !Expected(v,mp,ap,ctx) ]
+  --[ Issued(v,grant) ]->
+  [ Out(grant) ]
+
+rule Bind:
+  let payload = <'asb-grant',v,ap>
+      grant = <payload,sig>
+      statement = <'asb-binding',v,h(grant),ctx>
+  in
+  [ !Key(v,'agent',a), !Expected(v,mp,ap,ctx), In(grant) ]
+  --[ Eq(verify(sig,payload,mp),true), Bound(v,grant,ctx) ]->
+  [ Out(sign(statement,a)) ]
+
+rule Check:
+  let payload = <'asb-grant',v,ap>
+      grant = <payload,sig>
+      statement = <'asb-binding',v,h(grant),ctx>
+  in
+  [ !Expected(v,mp,ap,ctx), In(<grant,proof>),
+    Live(v,'manager','initial'), Live(v,'agent','initial') ]
+  --[ Eq(verify(sig,payload,mp),true), Eq(verify(proof,statement,ap),true),
+      Checked(v,grant,ctx) ]->
+  [ Authenticated(v,grant,ctx), Live(v,'manager','final'), Live(v,'agent','final') ]
+
+rule Prepare_Software:
+  [ Authenticated(v,g,c), Software(v) ]
+  -->
+  [ Prepared(v,g,c), LastGate(v,'software') ]
+
+rule Prepare_Attested:
+  [ Authenticated(v,g,c), AppraisalKey(v,tp), Live(v,'attester','initial'), In(result) ]
+  --[ Eq(verify(result,<'asb-attestation',v,c>,tp),true), ResultChecked(v,g,c) ]->
+  [ Prepared(v,g,c), LastGate(v,'attester'), Live(v,'attester','final') ]
+
+/* Store messages are internal facts on an authenticated connection.
+ * Quint covers retries, election and the lifetime of the individual copies.
+ */
+rule Insert:
+  [ Prepared(v,g,c) ]
+  --[ Inserted(v,g,c) ]->
+  [ Waiting(v,g,c) ]
+
+rule Copy:
+  [ Waiting(v,g,c) ]
+  --[ Copied(v,g,c) ]->
+  [ Replicated(v,g,c) ]
+
+rule Lose_Reply:
+  [ Replicated(v,g,c) ]
+  --[ Unconfirmed(v,g,c) ]->
+  [ ]
+
+rule Confirm:
+  [ Replicated(v,g,c) ]
+  --[ Confirmed(v,g,c) ]->
+  [ Review(v,'manager',g,c) ]
+
+/* Separate post-commit reads. Disable can interleave even between the
+ * Manager read and the Agent read. A read never rolls back a stored mark.
+ */
+rule Check_Manager:
+  [ Review(v,'manager',g,c), Live(v,'manager','final') ]
+  --[ Refreshed(v,'manager',g,c) ]->
+  [ Review(v,'agent',g,c), Live(v,'manager','done') ]
+
+rule Check_Agent:
+  [ Review(v,'agent',g,c), Live(v,'agent','final'), LastGate(v,next) ]
+  --[ Refreshed(v,'agent',g,c) ]->
+  [ Review(v,next,g,c), Live(v,'agent','done') ]
+
+rule Check_Attester:
+  [ Review(v,'attester',g,c), Live(v,'attester','final') ]
+  --[ Refreshed(v,'attester',g,c) ]->
+  [ Approved(v,g,c), Live(v,'attester','done') ]
+
+rule Deny_Disabled:
+  [ Review(v,role,g,c), !Off(v,role) ]
+  --[ Denied(v,role,g,c) ]->
+  [ ]
+
+rule Accept_Software:
+  [ Review(v,'software',g,c) ]
+  --[ Accepted(v,g,c), SoftwareReturn(v,g,c) ]->
+  [ ]
+
+rule Accept_Attested:
+  [ Approved(v,g,c) ]
+  --[ Accepted(v,g,c), AttestedReturn(v,g,c) ]->
+  [ ]
+
+restriction equality:
+  "All x y #i. Eq(x,y)@i ==> x = y"
+
+lemma independent_role_secrets:
+  "All v role k #i #j. Role(v,role,k)@i & K(k)@j ==>
+      (Ex #e. Exposed(v,role)@e & #e < #j)"
+
+lemma grant_origin_until_manager_exposure:
+  "All v g c #i. Checked(v,g,c)@i ==>
+      (Ex #j. Issued(v,g)@j & #j < #i) |
+      (Ex #e. Exposed(v,'manager')@e & #e < #i)"
+
+lemma proof_origin_until_agent_exposure:
+  "All v g c #i. Checked(v,g,c)@i ==>
+      (Ex #j. Bound(v,g,c)@j & #j < #i) |
+      (Ex #e. Exposed(v,'agent')@e & #e < #i)"
+
+lemma result_origin_until_attester_exposure:
+  "All v g c #i. ResultChecked(v,g,c)@i ==>
+      (Ex #j. Appraised(v,c)@j & #j < #i) |
+      (Ex #e. Exposed(v,'attester')@e & #e < #i)"
+
+lemma acceptance_requires_confirmation_and_refresh:
+  "All v g c #i. Accepted(v,g,c)@i ==>
+      (Ex #p #w #r #a #m #h.
+        Checked(v,g,c)@p & Inserted(v,g,c)@w & Copied(v,g,c)@r &
+        Confirmed(v,g,c)@a & Refreshed(v,'manager',g,c)@m &
+        Refreshed(v,'agent',g,c)@h &
+        #p < #w & #w < #r & #r < #a & #a < #m & #m < #h & #h < #i)"
+
+lemma attested_return_requires_appraisal_and_refresh:
+  "All v g c #i. AttestedReturn(v,g,c)@i ==>
+      (Ex #r #w #a #t. ResultChecked(v,g,c)@r & Inserted(v,g,c)@w &
+          Refreshed(v,'agent',g,c)@a & Refreshed(v,'attester',g,c)@t &
+          #r < #w & #w < #a & #a < #t & #t < #i)"
+
+lemma no_refresh_after_local_disable:
+  "All v role g c #i #j.
+      Refreshed(v,role,g,c)@i & Disabled(v,role)@j ==> #i < #j"
+
+lemma lost_reply_precludes_acceptance:
+  "not (Ex v g c #l #i. Unconfirmed(v,g,c)@l & Accepted(v,g,c)@i)"
+
+lemma honest_software_return: exists-trace
+  "Ex v g c #i. SoftwareReturn(v,g,c)@i & not (Ex role #e. Exposed(v,role)@e)"
+
+lemma honest_attested_return: exists-trace
+  "Ex v g c #i. AttestedReturn(v,g,c)@i & not (Ex role #e. Exposed(v,role)@e)"
+
+lemma exposure_before_notice: exists-trace
+  "Ex v g c k #s #b #e #l #i #d.
+      Role(v,'manager',k)@s & Bound(v,g,c)@b & Exposed(v,'manager')@e &
+      K(k)@l & Accepted(v,g,c)@i & Disabled(v,'manager')@d &
+      #b < #e & #e < #l & #l < #i & #i < #d &
+      not (Ex #j. Exposed(v,'agent')@j)"
+
+lemma copied_without_reply: exists-trace
+  "Ex v g c #r #l. Copied(v,g,c)@r & Unconfirmed(v,g,c)@l & #r < #l"
+
+lemma manager_notice_during_commit: exists-trace
+  "Ex v g c #w #e #d #a #i.
+      Inserted(v,g,c)@w & Exposed(v,'manager')@e & Disabled(v,'manager')@d &
+      Confirmed(v,g,c)@a & Denied(v,'manager',g,c)@i &
+      #w < #e & #e < #d & #d < #a & #a < #i"
+
+lemma agent_notice_during_commit: exists-trace
+  "Ex v g c #w #e #d #a #i.
+      Inserted(v,g,c)@w & Exposed(v,'agent')@e & Disabled(v,'agent')@d &
+      Confirmed(v,g,c)@a & Denied(v,'agent',g,c)@i &
+      #w < #e & #e < #d & #d < #a & #a < #i"
+
+lemma attester_notice_during_commit: exists-trace
+  "Ex v g c #w #e #d #a #i.
+      Inserted(v,g,c)@w & Exposed(v,'attester')@e & Disabled(v,'attester')@d &
+      Confirmed(v,g,c)@a & Denied(v,'attester',g,c)@i &
+      #w < #e & #e < #d & #d < #a & #a < #i"
+
+lemma notice_after_own_read: exists-trace
+  "Ex v g c #m #d #h #i.
+      Refreshed(v,'manager',g,c)@m & Disabled(v,'manager')@d &
+      Refreshed(v,'agent',g,c)@h & Accepted(v,g,c)@i &
+      #m < #d & #d < #h & #h < #i"
+
+end

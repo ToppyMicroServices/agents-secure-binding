@@ -96,6 +96,12 @@ the locally accepted trust snapshot for the intended migration window.
 Disabling a key ID or revoking a token ID intentionally causes requests that
 depend on it to fail.
 
+Both Direct-Agent v1 compositions read each authority's `TrustSource` again
+after a successful replay commit. Implementations must support repeated reads
+within one request. A failed refresh withholds the identity and leaves the
+mark consumed. See [trust and revocation](production-deployment-profile.md#trust-and-revocation)
+for the limits of propagation.
+
 Both production compositions require a positive verifier-local
 `AuthorityPolicy.MaxTokenLifetime` for each Manager and Agent role. Production
 tokens must carry `iat`, must expire after issuance, and must not exceed that
