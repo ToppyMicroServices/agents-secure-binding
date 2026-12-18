@@ -38,7 +38,7 @@ OFFLINE_TESTS = {
     "qa-product.txt": [
         "TestOfflineProductActiveStopAndCrash", "TestOfflineProductResourceQualification",
         "TestOfflineProductMaximumConfiguration", "TestOfflineProductRestoreSignal",
-        "TestOfflineProductIdentityRotation",
+        "TestOfflineProductIdentityRotation", "TestOfflineProductO09Diagnostics",
     ],
     "qa-systemd.txt": ["TestOfflineSystemdLifecycle"],
     "qa-boot.txt": ["TestOfflineSystemdBoot"],
@@ -55,9 +55,19 @@ CORE_TESTS = {
     MODULE + "internal/s3product": [
         "TestConnectionLimitBoundsAcceptAndRecovers", "TestConnectionCyclesReleaseDescriptorsAndGoroutines",
         "TestDiagnosticsAreBoundedAndRedactUntrustedText", "TestJournalFailureIsDiagnosableWithoutChangingUnknown",
+        "TestO09S3Diagnostics", "TestO09LoopbackDiagnostics", "TestO09CaptureControls",
+        "TestProductServerRequiresMutualTLSAndASBProof", "TestO09AuthorizedServeDiagnostics",
+        "TestO09AuthorizedServeDiagnostics/SUCCEEDED", "TestO09AuthorizedServeDiagnostics/FAILED",
+        "TestO09AuthorizedServeDiagnostics/UNKNOWN",
+    ],
+    MODULE + "pkg/leastprivilege/asbbinding": [
+        "TestUncertainEffectNeedsAuthoritativeReconciliation", "TestO08AdmissionAtEffectBoundary",
+        "TestO08AdmissionAtEffectBoundary/revoked", "TestO08AdmissionAtEffectBoundary/changed_policy",
+        "TestO08AdmissionAtEffectBoundary/success", "TestO08AdmissionAtEffectBoundary/lost_reply",
     ],
     MODULE + "pkg/leastprivilege/awsiam": [
         "TestProviderDiagnosticStagesDiscardPrivateText", "TestCLICancellationStopsChildGroupAndRemovesIdentity",
+        "TestO09OutboundProjection",
     ],
 }
 LIMITATIONS = {
@@ -211,6 +221,10 @@ def validate_offline(directory, commit, installed):
         r"no_new_privileges=true effective_capabilities_zero=true executable_sha256=([0-9a-f]{64})",
         regular_bytes(directory / "qa-systemd.txt").decode())
     require(len(runtime) == 1 and runtime[0][2] == binary, "live service identity missing or differs")
+    journal = regular_bytes(directory / "qa-systemd.txt").decode()
+    for marker in ("O09 namespaced journal matched both expected events",
+                   "O09 namespaced journal matched both retained outcomes"):
+        require(journal.count(marker) == 1, "missing or duplicate offline journal observation")
     return {"scope": "offline-s3-systemd", "source_commit": commit, "binary_sha256": binary,
             "offline_report_sha256": digest(directory / "qa-result.json"),
             "live_main_pid": int(runtime[0][0]), "service_uid": int(runtime[0][1]),

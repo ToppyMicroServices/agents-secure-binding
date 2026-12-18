@@ -84,6 +84,8 @@ class ReferenceEvidenceTest(unittest.TestCase):
         for name, tests in REFERENCE.OFFLINE_TESTS.items():
             text = "".join(f"--- PASS: {test} (0.01s)\n" for test in tests)
             if name == "qa-systemd.txt":
+                text += ("O09 namespaced journal matched both expected events\n"
+                         "O09 namespaced journal matched both retained outcomes\n")
                 text += ("systemd_runtime_identity main_pid=123 uid=987 no_new_privileges=true "
                          "effective_capabilities_zero=true executable_sha256=" + sha + "\n")
             (directory / name).write_text(text)
@@ -126,6 +128,9 @@ class ReferenceEvidenceTest(unittest.TestCase):
             original = (directory / "qa-systemd.txt").read_text()
             for old, new in [("uid=987", "uid=0"), ("main_pid=123", "main_pid=0"),
                              ("no_new_privileges=true", "no_new_privileges=false"),
+                             ("O09 namespaced journal matched both expected events", ""),
+                             ("O09 namespaced journal matched both retained outcomes",
+                              "O09 namespaced journal matched both retained outcomes\n" * 2),
                              ("--- PASS:", "--- SKIP:"),
                              ("executable_sha256=", "unmeasured_hash=")]:
                 (directory / "qa-systemd.txt").write_text(original.replace(old, new))
@@ -137,6 +142,22 @@ class ReferenceEvidenceTest(unittest.TestCase):
             (directory / "qa-systemd.txt").write_text(original + "changed")
             with self.assertRaises(ValueError):
                 REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+
+    def test_offline_requires_independent_effect_and_diagnostic_observations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = self.offline_fixture(directory)
+            for path, missing in [("tests.jsonl", "TestO08AdmissionAtEffectBoundary/lost_reply"),
+                                  ("tests.jsonl", "TestO09AuthorizedServeDiagnostics/UNKNOWN"),
+                                  ("tests.jsonl", "TestO09OutboundProjection"),
+                                  ("qa-product.txt", "TestOfflineProductO09Diagnostics")]:
+                original = (directory / path).read_text()
+                self.assertIn(missing, original)
+                (directory / path).write_text(original.replace(missing, "other"))
+                self.write_report(directory, report)
+                with self.subTest(missing=missing), self.assertRaises(ValueError):
+                    REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+                (directory / path).write_text(original)
 
     def test_manifest_rejects_parent_paths_and_symlinks(self):
         with tempfile.TemporaryDirectory() as temporary:

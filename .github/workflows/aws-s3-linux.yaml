@@ -83,6 +83,8 @@ jobs:
           git rev-parse HEAD > evidence/source-commit.txt
           uname -s > evidence/operating-system.txt
           go test -race -count=1 -timeout=12m -json ./pkg/leastprivilege/... ./internal/s3product ./cmd/asb-s3 > evidence/tests.jsonl
+          # Select only the local mTLS fixture that reuses the test signing helpers.
+          go test -race -count=1 -tags awsiam_live -json ./internal/s3product -run '^TestO09AuthorizedServeDiagnostics$' >> evidence/tests.jsonl
           go vet ./pkg/leastprivilege/... ./internal/s3product ./cmd/asb-s3
           # Compile the opt-in AWS gate without calling AWS or treating a skip as qualification.
           go test -c -tags awsiam_live -o "$RUNNER_TEMP/asb-s3-live.test" ./pkg/leastprivilege/awsiam
