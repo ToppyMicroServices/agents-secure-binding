@@ -8,7 +8,7 @@ supported product API pending live hardware qualification.
 
 This is one concrete Direct-Agent v1 deployment profile. Its reference
 consumer is a tenant-configuration change service, not Split-Knowledge. The
-service applies a change only when the grant, Agent proof, accepted TLS 1.3
+attested service applies a change only when the grant, Agent proof, accepted TLS 1.3
 session, exact change, fresh signed attestation result, verifier nonce, local
 policy, and shared replay state all agree.
 

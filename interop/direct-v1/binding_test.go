@@ -184,16 +184,22 @@ func TestReferenceV1(t *testing.T) {
 		name  string
 		clear func(*identitypolicy.Binding)
 	}{
+		{"missing peer", func(b *identitypolicy.Binding) { b.LeafPublicKeySHA256 = "" }},
 		{"missing exporter", func(b *identitypolicy.Binding) { b.TLSExporterSHA256 = "" }},
 		{"missing request", func(b *identitypolicy.Binding) { b.RequestContextSHA256 = "" }},
 		{"missing required binder", func(b *identitypolicy.Binding) { b.AttestationBinderSHA256 = "" }},
+		{"missing nonce", func(b *identitypolicy.Binding) { b.Nonce = "" }},
+		{"missing expiry", func(b *identitypolicy.Binding) { b.ExpiresAt = time.Time{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			proof := result.Statement
 			tc.clear(&proof.Binding)
 			assertion, err := identitypolicy.NewAssertionFromSessionBinding(result.Grant, proof, v.Time)
-			if err == nil && opts.Policy.ValidateAssertion(assertion, opts.ExpectedBinding, v.Time) == nil {
-				t.Fatal("incomplete proof passed both validation stages")
+			if err == nil {
+				err = opts.Policy.ValidateAssertion(assertion, opts.ExpectedBinding, v.Time)
+			}
+			if !errors.Is(err, identitypolicy.ErrMissingBinding) {
+				t.Fatalf("expected a missing binding field, got %v", err)
 			}
 		})
 	}
@@ -212,8 +218,8 @@ func TestReferenceV1(t *testing.T) {
 			fresh := reservations{}
 			local.ReplayCache = fresh
 			tc.change(&local.ExpectedBinding)
-			if _, err := clients.VerifySessionIdentityJWT(v.Grant, v.Reference.Proof, local); err == nil || len(fresh) != 0 {
-				t.Fatal("mismatch accepted or reserved")
+			if _, err := clients.VerifySessionIdentityJWT(v.Grant, v.Reference.Proof, local); !errors.Is(err, identitypolicy.ErrMismatch) || len(fresh) != 0 {
+				t.Fatalf("expected a mismatch and no reservation, got %v and %d reservations", err, len(fresh))
 			}
 		})
 	}

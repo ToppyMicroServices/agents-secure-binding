@@ -1095,6 +1095,10 @@ present, \nolinkurl{attestation_binder_sha256}.
 \subsubsection{11.1 Attestation freshness
 minimum}\label{111-attestation-freshness-minimum}
 
+This section applies when attestation is required or used for
+acceptance. The explicitly configured software-only composition in
+Section 11.2 makes no attestation claim.
+
 This profile uses the RATS roles as follows: the Attester is the
 platform or Agent endpoint that produces evidence; the Verifier
 appraises evidence or attestation results against the accepted channel
@@ -1494,7 +1498,9 @@ profile data.
 
 \subsection{16. Production profile}\label{16-production-profile}
 
-Production identity policy has two modes: disabled or required.
+The transport supports disabled and required identity policy modes. Both
+supported \nolinkurl{pkg/production} verifiers require enabled identity
+policy.
 
 In disabled mode, the transport does not enforce D3 through D6 identity
 policy. D0 through D2 lower-layer checks still apply according to the
@@ -2120,7 +2126,7 @@ with local expected \nolinkurl{identitypolicy.Policy} values and the
 accepted TLS session binding, and only then marks the binding nonce in
 the replay cache.
 
-The implemented production profile covers:
+The Direct-Agent v1 verification path covers:
 
 \begin{itemize}
 \tightlist
@@ -2142,7 +2148,13 @@ The implemented production profile covers:
   local \nolinkurl{identitypolicy.Policy} comparison for required D3
   through D6 values;
 \item
-  replay-cache enforcement before the observed identity is accepted;
+  replay-cache enforcement before the observed identity is accepted.
+\end{itemize}
+
+Separate experimental adapters and evaluation harnesses cover:
+
+\begin{itemize}
+\tightlist
 \item
   local Gateway Route Assertion validation for gateway-routed
   deployments, including policy-bound diversion and required final-Agent
@@ -2155,17 +2167,20 @@ The implemented production profile covers:
   pre-binding rejection.
 \end{itemize}
 
-\nolinkurl{pkg/production} composes the Direct-Agent v1 checks with
-role-separated trust and revocation snapshots, signed attestation-result
-appraisal, and a TLS-protected Redis/Valkey SETNX adapter. The concrete
-supported choices and consumer boundary are fixed in
-\nolinkurl{docs/production-deployment-profile.md}.
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/API_COMPATIBILITY.md}{supported
+API} includes both \nolinkurl{pkg/production} compositions. Both check
+role-separated trust and revocation snapshots. The attested composition
+also requires authenticated attestation results. Software-only omits
+appraisal and forbids an attestation binder.
 
-Each deployment still supplies its own trusted keys, expected policy
-values, revocation data, Redis/Valkey service, and attestation verifier
-output. Those sources can be Manager configuration, Agent metadata,
-computation state, an authorization policy engine, or a fail-closed
-registry integration. They must not be raw peer-controlled metadata.
+Each deployment supplies its own trusted keys, expected policy values,
+revocation data and shared replay service. The repository provides a
+TLS-protected Redis/Valkey adapter. Only attested deployments supply
+attestation verifier output. All policy inputs must come from trusted
+configuration or an equivalent fail-closed source. See the
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/production-deployment-profile.md}{deployment
+profile} for the consumer boundary.
 
 \subsection{26. Evaluation boundary}\label{26-evaluation-boundary}
 

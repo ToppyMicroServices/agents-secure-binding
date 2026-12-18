@@ -637,6 +637,10 @@ is present, `attestation_binder_sha256`.
 
 ### 11.1 Attestation freshness minimum
 
+This section applies when attestation is required or used for acceptance.
+The explicitly configured software-only composition in Section 11.2 makes
+no attestation claim.
+
 This profile uses the RATS roles as follows: the Attester is the platform or
 Agent endpoint that produces evidence; the Verifier appraises evidence or
 attestation results against the accepted channel binding; the Relying Party
@@ -917,7 +921,8 @@ as descriptive metadata. It MUST NOT be decision-authoritative profile data.
 
 ## 16. Production profile
 
-Production identity policy has two modes: disabled or required.
+The transport supports disabled and required identity policy modes.
+Both supported `pkg/production` verifiers require enabled identity policy.
 
 In disabled mode, the transport does not enforce D3 through D6 identity policy.
 D0 through D2 lower-layer checks still apply according to the configured TLS and
@@ -1326,7 +1331,7 @@ Statement, checks binding-signer authorization, compares the resulting assertion
 with local expected `identitypolicy.Policy` values and the accepted TLS session
 binding, and only then marks the binding nonce in the replay cache.
 
-The implemented production profile covers:
+The Direct-Agent v1 verification path covers:
 
 - trusted Manager or policy-authority key lookup for Identity Grants through
   `JWTVerifyOptions`;
@@ -1337,7 +1342,10 @@ The implemented production profile covers:
 - comparison with the accepted TLS endpoint key, TLS exporter hash, request
   context, and optional attestation binder;
 - local `identitypolicy.Policy` comparison for required D3 through D6 values;
-- replay-cache enforcement before the observed identity is accepted;
+- replay-cache enforcement before the observed identity is accepted.
+
+Separate experimental adapters and evaluation harnesses cover:
+
 - local Gateway Route Assertion validation for gateway-routed deployments,
   including policy-bound diversion and required final-Agent holder-of-key proof
   checks;
@@ -1345,16 +1353,18 @@ The implemented production profile covers:
 - local QUIC/TLS early-data authentication gating coverage for pre-binding
   rejection.
 
-`pkg/production` composes the Direct-Agent v1 checks with role-separated trust
-and revocation snapshots, signed attestation-result appraisal, and a
-TLS-protected Redis/Valkey SETNX adapter. The concrete supported choices and
-consumer boundary are fixed in `docs/production-deployment-profile.md`.
+The [supported API](API_COMPATIBILITY.md) includes both `pkg/production`
+compositions. Both check role-separated trust and revocation snapshots.
+The attested composition also requires authenticated attestation results.
+Software-only omits appraisal and forbids an attestation binder.
 
-Each deployment still supplies its own trusted keys, expected policy values,
-revocation data, Redis/Valkey service, and attestation verifier output. Those
-sources can be Manager configuration, Agent metadata, computation state, an
-authorization policy engine, or a fail-closed registry integration. They must
-not be raw peer-controlled metadata.
+Each deployment supplies its own trusted keys, expected policy values,
+revocation data and shared replay service. The repository provides a
+TLS-protected Redis/Valkey adapter. Only attested deployments supply
+attestation verifier output. All policy inputs must come from trusted
+configuration or an equivalent fail-closed source. See the
+[deployment profile](production-deployment-profile.md) for the consumer
+boundary.
 
 ## 26. Evaluation boundary
 

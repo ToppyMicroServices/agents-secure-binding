@@ -25,8 +25,9 @@ Only the public keys are retained. The verification clock is fixed to
   projected identity and the duplicate rejection. Independent namespaces
   allow the two production paths to use the same logical request.
 - SP-04 and SP-07. A changed peer, exporter, nonce, action digest or context
-  must fail without a reservation. After signature verification, clear each
-  mandatory D2 field and require rejection. Neither production verifier can
+  must fail without a reservation. After signature verification, clear the
+  peer hash, exporter hash, request hash, binder, nonce and expiry in turn
+  and require the missing-field error. Neither production verifier can
   accept the other proof. The test uses distinct keys for all three roles.
 
 [TestV1ExporterFromPeer](../../pkg/production/binding_test.go) separately
