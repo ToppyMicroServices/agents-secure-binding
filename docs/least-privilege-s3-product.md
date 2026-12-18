@@ -205,12 +205,15 @@ and revocations remain retained. Only expired proof nonces are pruned during
 later admissions; a persisted time watermark rejects rollback across pruning.
 The journal contains bindings, deadlines, states and evidence digests, not S3
 contents, action argument bytes or credential material. Retain the exact original
-requests separately in the application's protected audit record.
+requests separately in the application's protected audit record. Restrict
+the journal, backups, command arguments and operator output to authorized
+recovery and audit users. Keep receipts and counts derived from execution
+records out of ordinary logs, analytics, traces and metrics.
 
 ```sh
-# Frequent lightweight monitoring; no history scan:
+# Lightweight local health check without a history scan
 sudo -u asb-s3 asb-s3 health --directory /var/lib/asb-s3/journal
-# Occasional snapshot counts (five-second read budget):
+# Authorized local review of snapshot counts (five-second read budget)
 sudo -u asb-s3 asb-s3 status --directory /var/lib/asb-s3/journal
 # Scheduled full integrity scan, preferably off peak:
 sudo -u asb-s3 asb-s3 check --directory /var/lib/asb-s3/journal
@@ -256,9 +259,10 @@ or removal of permanent execution history is performed.
 
 Choose a backup schedule from the acceptable loss of audit history. Choose
 off-host retention from audit obligations and recovery needs; the service does
-not silently delete historical identities or snapshots. Monitor the reported
-`bytes`, operation counts, uncertain count, available filesystem space and backup
-job failures. Provision room for the database, WAL and a complete temporary
+not silently delete historical identities or snapshots. Monitor available
+filesystem space and backup job failures. Review operation and uncertainty
+counts only within the protected audit process. Provision room for the
+database, WAL and a complete temporary
 snapshot. Disk-full or I/O errors deny new admission; they never clear the journal.
 There is no unlimited-storage claim or unattended retention reset.
 
@@ -305,12 +309,16 @@ a newly approved read. Never use a drill to reactivate the retired authority.
 
 ## Operator diagnostics and state classification
 
-The service writes bounded JSON events to stderr: UTC time, fixed stage/reason,
-and a truncated SHA-256 correlation of the operation ID where available.
-`identity`, `sts`, `s3`, and `journal` distinguish token/source acquisition, STS,
-S3 response and durable persistence failures. HTTP errors remain generic. Raw
-provider errors, tokens, keys, object contents and request arguments are excluded.
-Output is limited to 60 events per 30 seconds and 64 queued events; subsequent
+The service writes bounded JSON events to stderr with a UTC timestamp and
+fixed stage and reason. `identity` and `sts` describe credential setup before
+S3 dispatch. `journal` reports persistence failures. `transport` and `shutdown`
+report server errors and draining. The service excludes operation identifiers,
+their hashes, S3 outcomes, ambiguous replies and opaque adapter errors before
+queueing or counting suppressed events. It also excludes provider messages,
+tokens, keys, object contents and request arguments. Use authenticated
+readback or the protected `inspect` command for an individual result.
+
+Output is limited to 60 events per 30 seconds and 64 queued events. Subsequent
 emitted events report suppressed counts. A blocked sink cannot block an
 execution; the final process supervisor also bounds shutdown of that sink.
 A write failure does not disable later write attempts. Undelivered suppression
@@ -331,9 +339,11 @@ bounded stderr size, and stdout/stderr limit flags. A recognized provider code
 is retained separately from the normalized reason; unknown strings and all raw
 messages remain excluded. This distinguishes an unsupported code from malformed
 JSON, a traceback, empty output, or a process failure. It does not change UNKNOWN.
-The systemd gate preserves these fields, UTC time and the operation correlation
-in its artifact even when the gate fails. Its STS role-session name is `asb-`
-followed by that correlation, allowing a CloudTrail lookup without an operation ID.
+The systemd gate selects STS diagnostics by the isolated service invocation
+and records bounded failure details. Each STS role-session name is `asb-`
+followed by 32 fresh random hexadecimal digits. Remove any lookup that derives
+this name from an operation ID. The service provides no correlation field for
+joining diagnostics to CloudTrail. See the [O09 observations](o08-o09-application-evidence.md#o09).
 CLI error output does not reliably expose AWS request IDs. Some unauthenticated
 STS requests may also be absent from
 [CloudTrail](https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html);

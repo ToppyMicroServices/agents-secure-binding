@@ -12,6 +12,10 @@
   disablement. Check the ProVerif query sets and three finite TLA+ models in CI.
 - Record the [differences from public SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
   Experimental profiles and deployment qualification retain their prior scope.
+- Remove operation correlation and S3 outcome events from Preview service
+  diagnostics. STS session names now use fresh randomness. Use protected
+  readback for outcomes. Add [O08 and O09 checks](docs/o08-o09-application-evidence.md)
+  for denied mutations, recovery, ordinary logs and outbound requests.
 - Update the build toolchain to Go 1.26.12. Improve local approval recovery,
   receipt handling and APT metadata maintenance.
 
