@@ -77,11 +77,20 @@ jobs:
         run: go mod verify
       - name: Check reference evidence rejection cases
         run: python3 -B -m unittest discover -s scripts -p test_check_asb_linux_reference.py
-      - name: Check least-privilege and AWS components
+      - name: Build the Linux product before creating evidence in the checkout
         run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          go build -buildvcs=true -trimpath -o "$RUNNER_TEMP/asb-s3" ./cmd/asb-s3
           mkdir -p evidence
+          mv "$RUNNER_TEMP/asb-s3" evidence/asb-s3
           git rev-parse HEAD > evidence/source-commit.txt
           uname -s > evidence/operating-system.txt
+          go version -m evidence/asb-s3 | awk '$1 == "build" && $2 ~ /^vcs\.(revision|modified)=/ {print $2}' > evidence/vcs.txt
+          grep -Fx "vcs.revision=$GITHUB_SHA" evidence/vcs.txt
+          grep -Fx 'vcs.modified=false' evidence/vcs.txt
+      - name: Check least-privilege and AWS components
+        run: |
           go test -race -count=1 -timeout=12m -json ./pkg/leastprivilege/... ./internal/s3product ./cmd/asb-s3 > evidence/tests.jsonl
           # Select only the local mTLS fixture that reuses the test signing helpers.
           go test -race -count=1 -tags awsiam_live -json ./internal/s3product -run '^TestO09AuthorizedServeDiagnostics$' >> evidence/tests.jsonl
@@ -89,10 +98,9 @@ jobs:
           # Compile the opt-in AWS gate without calling AWS or treating a skip as qualification.
           go test -c -tags awsiam_live -o "$RUNNER_TEMP/asb-s3-live.test" ./pkg/leastprivilege/awsiam
           go test -c -tags awsiam_live -o "$RUNNER_TEMP/asb-s3-product-live.test" ./internal/s3product
-      - name: Build and exercise the Linux product binary
+      - name: Exercise and install the checked Linux product binary
         id: product-build
         run: |
-          go build -trimpath -o evidence/asb-s3 ./cmd/asb-s3
           ./evidence/asb-s3 init-store --directory "$RUNNER_TEMP/asb-s3-journal" > evidence/initialized.json
           mkdir -m 700 "$RUNNER_TEMP/asb-s3-backups"
           ./evidence/asb-s3 backup --directory "$RUNNER_TEMP/asb-s3-journal" --output "$RUNNER_TEMP/asb-s3-backups/snapshot.sqlite" > evidence/backup.json

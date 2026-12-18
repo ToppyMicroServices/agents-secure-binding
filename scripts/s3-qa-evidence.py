@@ -77,6 +77,9 @@ def main():
     source = directory / "source-commit.txt"
     commit = source.read_text().strip() if source.is_file() else ""
     checks["source_commit"] = bool(re.fullmatch(r"[0-9a-f]{40}", commit))
+    stamp = directory / "vcs.txt"
+    lines = stamp.read_text().splitlines() if stamp.is_file() else []
+    checks["binary_vcs"] = len(lines) == 2 and set(lines) == {f"vcs.revision={commit}", "vcs.modified=false"}
     binary, manifest = directory / "asb-s3", directory / "binary.sha256"
     checks["binary_sha256"] = binary.is_file() and manifest.is_file() and digest(binary) == manifest.read_text().split()[0]
     hashes = {path.name: digest(path) for path in sorted(directory.iterdir()) if path.is_file() and not path.is_symlink() and path.name != "qa-result.json"}

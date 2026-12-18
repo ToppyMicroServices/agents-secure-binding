@@ -184,7 +184,7 @@ def validate_offline(directory, commit, installed):
             report.get("status") == "passed" and report.get("source_commit") == commit,
             "offline report did not pass for this source")
     checks = report.get("checks")
-    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "core:no_failure"}
+    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "binary_vcs", "core:no_failure"}
     required_checks.update(name + ":no_failure" for name in OFFLINE_TESTS)
     required_checks.update(test for tests in OFFLINE_TESTS.values() for test in tests)
     required_checks.update(test for tests in CORE_TESTS.values() for test in tests)
@@ -195,7 +195,7 @@ def validate_offline(directory, commit, installed):
                 "organization_deployment_qualified", "long_term_leak_absence_proven"):
         require(report.get(key) is False, "offline scope differs")
     files = report.get("files_sha256")
-    required = {*OFFLINE_TESTS, "tests.jsonl", "asb-s3", "source-commit.txt", "binary.sha256"}
+    required = {*OFFLINE_TESTS, "tests.jsonl", "asb-s3", "source-commit.txt", "binary.sha256", "vcs.txt"}
     require(isinstance(files, dict) and required <= set(files), "missing offline artifacts")
     for name, expected in files.items():
         require(isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name) and
@@ -204,6 +204,9 @@ def validate_offline(directory, commit, installed):
         require(digest(directory / name) == expected, "offline artifact hash mismatch")
     require(regular_bytes(directory / "source-commit.txt").decode().strip() == commit,
             "offline source differs")
+    stamp = regular_bytes(directory / "vcs.txt").decode().splitlines()
+    require(len(stamp) == 2 and set(stamp) == {f"vcs.revision={commit}", "vcs.modified=false"},
+            "binary revision or clean checkout evidence differs")
     passed_go_tests(regular_bytes(directory / "tests.jsonl"), CORE_TESTS)
     binary = digest(directory / "asb-s3")
     require(digest(installed) == binary and
