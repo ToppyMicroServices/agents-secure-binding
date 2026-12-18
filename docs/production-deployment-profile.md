@@ -8,9 +8,15 @@ supported product API pending live hardware qualification.
 
 This is one concrete Direct-Agent v1 deployment profile. Its reference
 consumer is a tenant-configuration change service, not Split-Knowledge. The
-service applies a change only when the grant, Agent proof, accepted TLS 1.3
+attested service applies a change only when the grant, Agent proof, accepted TLS 1.3
 session, exact change, fresh signed attestation result, verifier nonce, local
 policy, and shared replay state all agree.
+
+[SSOT Sections 11.2, 16 and 17](SSOT.md) specify the fixed production
+exporter inputs, both replay domains and the effects of a failed commit or
+final check. The [v1 vectors](../interop/direct-v1/README.md) distinguish
+these inputs from the reference Section 11 encoding. The local protocol
+identifier is fixed by the composition and adds no JWT field.
 
 ## Software-only Direct-Agent v1
 

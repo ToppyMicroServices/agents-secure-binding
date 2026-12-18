@@ -164,7 +164,7 @@ ASB root module  github.com/ToppyMicroServices/agents-secure-binding/v2
   └─ no dependency on Cocos, SNP, or TDX nested modules
 
 integrations/cocos  (independent go.mod, tag, tests, and release gate)
-  ├─ ASB v2.0.0-rc.2
+  ├─ ASB v2.0.0-rc.2.0.20261029143530-abe9e145c0d2
   ├─ SNP v0.1.1
   └─ TDX v0.1.2
 ```
@@ -281,8 +281,10 @@ The core implementation is centered on:
 The repository SSOT uses D0–D6 for the stable v1 acceptance dimensions. The
 experimental draft-06-inspired A2A v2 profile separates target selection and
 effective authorization as D6 and D7. Tracking a draft does not by itself make
-the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md) and the
-[experimental v2 profile](docs/draft06-a2a-profile.md).
+the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md), the
+[v1 compatibility vectors](interop/direct-v1/README.md), the
+[experimental v2 profile](docs/draft06-a2a-profile.md) and the
+[comparison with published SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
 
 ## Agent-to-Human participation
 

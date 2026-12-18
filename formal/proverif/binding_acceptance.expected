@@ -1,0 +1,5 @@
+RESULT not attacker(authority_key[]) is true.
+RESULT not attacker(agent_a_key[]) is true.
+RESULT not attacker(agent_b_key[]) is true.
+RESULT event(accepted(agent_public_4,grant_id_2,grant_digest,exporter_4,nonce_4,context_4,attestation_4,audience,values)) ==> event(grant_issued(agent_public_4,audience,values,grant_id_2)) && event(agent_bound(agent_public_4,grant_digest,exporter_4,nonce_4,context_4,attestation_4)) is true.
+RESULT inj-event(accepted(agent_public_4,grant_id_2,grant_digest,exporter_4,nonce_4,context_4,attestation_4,audience,values)) ==> inj-event(agent_bound(agent_public_4,grant_digest,exporter_4,nonce_4,context_4,attestation_4)) is true.

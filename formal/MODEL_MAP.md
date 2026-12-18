@@ -19,6 +19,20 @@ The ProVerif model idealizes signatures, hashing, and fresh session inputs. It
 does not model the JWT parser, Go error paths, certificate validation, replay
 store failure, time arithmetic, or the concrete TLS exporter implementation.
 
+## V1 byte and replay boundaries
+
+The [SSOT](../docs/SSOT.md) reference construction (Section 11) and
+production construction (Section 11.2) use the same v1 token types.
+ProVerif treats their context and exporter as symbolic terms. Neither that
+model nor Tamarin establishes the octet encoding. The
+[fixed Go tests](../interop/direct-v1/README.md) separately observe the
+compact JWS digest, both contexts, signed values, projection, exact
+reservation and rejection of a duplicate (SP-01, SP-03, SP-04 and SP-07).
+`TestV1ExporterFromPeer` observes the production TLS exporter independently.
+Production uses a tuple with no exporter component in the store key, even
+though the proof must match the current exporter. The reference helper
+includes that component. Neither v1 tuple is the V2 nonce reservation.
+
 ## Direct V2 acceptance
 
 [SSOT](../docs/SSOT.md) defines the acceptance order. The experimental
@@ -55,7 +69,7 @@ role. A verifier learns of disablement only through its configured sources.
 | --- | --- | --- |
 | SP-03, one shared mark and fail-closed storage | [Quint](quint/README.md#distributed-replay) checks confirmation, interrupted waits and conditional single use. [Tamarin](tamarin/README.md#production-key-exposure) requires a confirmed copy before return. | [Redis tests](../pkg/production/redis_test.go) observe TLS commands, one winner out of 20, the returned identity for thresholds 0/1/2, and duplicate rejection by a fresh cache after a lost or short reply. |
 | §17, retention during the accepted lifetime | Quint fixes the retention interval. Arithmetic is checked separately. | `TestRedisSetNXStoreRoundsReplayTTLUp` reads the actual `PX` argument. `TestProductionInitialFreshnessUsesEachAuthoritySkew` checks the chosen deadline. `TestProfileReplaySurvivesAttestationRefresh` checks renewal. |
-| §§16–17 and SP-07, trust changes and role separation | Tamarin checks conditional signature provenance for Manager, Agent and attester. Quint models one role's visible cutoff. | [Trust tests](../pkg/production/acceptance_trust_test.go) switch source state after the mark, check the identity and error, then retry after restoring trust. Cases include disablement, overlap, replacement, revoked token ID, source outage and unchanged trust. |
+| §12 step 14, §§16–17 and SP-07, trust changes and role separation | Tamarin checks conditional signature provenance for Manager, Agent and attester. Quint models one role's visible cutoff. | [Trust tests](../pkg/production/acceptance_trust_test.go) switch source state after the mark, check the identity and error, then retry after restoring trust. Cases include disablement, overlap, replacement, revoked token ID, source outage and unchanged trust. |
 | SP-01, attested result and final freshness | Tamarin requires appraisal in the selected profile. | The attested fixture disables the verifier key after commit. [Deadline tests](../pkg/production/acceptance_deadline_test.go) observe cancellation and expiry during refresh. |
 
 The TLS fixture speaks a local subset of RESP. The separate

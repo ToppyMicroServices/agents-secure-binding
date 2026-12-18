@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (v2.0.0-rc.4 candidate)
+
+- Keep Direct-Agent v1 wire bytes, public verification APIs and replay
+  domains stable. Document the reference and production encodings and
+  compare signed vectors with v1.1.1 and v2.0.0-rc.3.
+- Recheck role-specific trust after replay confirmation and round Redis
+  retention up to milliseconds. Trust sources must allow repeated reads.
+  A failed final check withholds the identity and preserves the reservation.
+- Add Quint and Tamarin coverage for replay, failover and observed key
+  disablement. Check the ProVerif query sets and three finite TLA+ models in CI.
+- Record the [differences from public SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
+  Experimental profiles and deployment qualification retain their prior scope.
+- Update the build toolchain to Go 1.26.12. Improve local approval recovery,
+  receipt handling and APT metadata maintenance.
+
 ## v2.0.0-rc.3
 
 - Add the local Human approval Preview with four distinct decisions. Only

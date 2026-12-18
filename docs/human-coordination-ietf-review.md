@@ -8,24 +8,34 @@ This note extracts the parts of the Human Coordination work that may need an
 Internet-level interoperability contract. It deliberately leaves local product
 architecture out of that contract.
 
-## Datatracker snapshot
+## Datatracker records on 18 December 2026
+
+Both entries had status **Active Internet-Draft (individual)**.
+The Datatracker records link to the revision histories.
+
+- [Agent-Human Interaction](https://datatracker.ietf.org/doc/draft-okutomi-agent-human-interaction/) published revision -02 on 13 December.
+- [Session-Bound Agent Identity](https://datatracker.ietf.org/doc/draft-okutomi-session-bound-agent-identity/) published revision -09 on 13 December.
+
+See the [versioned comparison](ietf-draft-alignment.md) for the exact public
+texts and their relationship to the earlier repository proposal.
+
+## Historical Datatracker snapshot
 
 Status was rechecked on 10 September 2026 against the IETF Datatracker:
 
-- [`draft-okutomi-agent-human-interaction-00`](https://datatracker.ietf.org/doc/draft-okutomi-agent-human-interaction/)
-  is an Active Internet-Draft (individual), has no RFC stream, and has no
+- [`draft-okutomi-agent-human-interaction-00`](https://datatracker.ietf.org/doc/html/draft-okutomi-agent-human-interaction-00)
+  was an active Internet-Draft (individual), had no RFC stream, and had no
   formal standing in the IETF standards process. It is an intentionally
   incomplete overlay and does not define a wire protocol.
-- [`draft-okutomi-session-bound-agent-identity-06`](https://datatracker.ietf.org/doc/draft-okutomi-session-bound-agent-identity/)
-  is also an Active Internet-Draft (individual) with no RFC stream. It leaves
+- [`draft-okutomi-session-bound-agent-identity-06`](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-06)
+  was also an active Internet-Draft (individual) with no RFC stream. It leaves
   protocol wire formats and deployment choices to binding profiles.
-- [`agentproto`](https://datatracker.ietf.org/wg/agentproto/about/) is now a
-  proposed Working Group, with its initial charter under internal review.
-  This supersedes the 3 September BOF snapshot; it is not yet chartered.
-- [`dmsc`](https://datatracker.ietf.org/wg/dmsc/about/) remains a BOF without a
+- [`agentproto`](https://datatracker.ietf.org/wg/agentproto/about/) was a
+  proposed Working Group with its initial charter under internal review.
+- [`dmsc`](https://datatracker.ietf.org/wg/dmsc/about/) was a BOF without a
   charter.
 - [`draft-rosenberg-aiproto-cheq-00`](https://datatracker.ietf.org/doc/draft-rosenberg-aiproto-cheq/)
-  is an expired individual Internet-Draft. It is useful prior work, but it is
+  was an expired individual Internet-Draft. It is useful prior work, but it is
   not an active or adopted specification.
 
 Any update based on this note remains an individual contribution unless its

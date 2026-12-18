@@ -61,7 +61,9 @@ agent owns and starts the per-computation ingress proxy.
 
 ## Current release state
 
-The platform-neutral root is published as the `v2.0.0-rc.2` prerelease. The
+The platform-neutral root is published as the `v2.0.0-rc.3` prerelease.
+The [Cocos module](../integrations/cocos/go.mod) separately pins the
+root pseudo-version `v2.0.0-rc.2.0.20261029143530-abe9e145c0d2`. The
 experimental platform modules are published as SNP `v0.1.1` and TDX `v0.1.2`.
 The Cocos nested module is published as `integrations/cocos/v0.1.1` and resolves
 those published versions without local replacements.

@@ -35,14 +35,21 @@ Human-factors claims remain outside this directory.
 
 ## Direct acceptance checks
 
-The [formal workflow](../.github/workflows/asb-formal.yaml) runs the two
-checkers independently. The [core](../.github/workflows/asb-core.yaml) and
+The [formal workflow](../.github/workflows/asb-formal.yaml) runs Quint,
+Tamarin, ProVerif and TLC in independent jobs. The
+[core](../.github/workflows/asb-core.yaml) and
 [production](../.github/workflows/main.yaml) jobs run the Go tests separately.
 With the tools listed in the linked READMEs on `PATH`, run from the root
 
 ```sh
 formal/quint/run.sh
 formal/tamarin/run.sh
+sh formal/proverif/test-results.sh
+sh formal/proverif/run.sh
+sh formal/proverif/run_human_ingress.sh
+TLA2TOOLS_JAR=/path/to/tla2tools.jar sh formal/tla/run.sh
+TLA2TOOLS_JAR=/path/to/tla2tools.jar sh formal/tla/run_human.sh
+sh interop/direct-v1/check-releases.sh
 GOWORK=off go test -race -count=1 ./pkg/clients -run '^TestVerifySessionIdentityJWTV2'
 GOWORK=off go test -race -count=1 ./pkg/production ./examples/protected-change-consumer
 ```
@@ -50,3 +57,5 @@ GOWORK=off go test -race -count=1 ./pkg/production ./examples/protected-change-c
 See the [V2](MODEL_MAP.md#direct-v2-acceptance) and
 [production v1](MODEL_MAP.md#production-direct-agent-v1) mappings for
 requirements, implementation observations and assumptions.
+The [draft comparison](../docs/ietf-draft-alignment.md) distinguishes the
+public documents from the earlier repository proposal.

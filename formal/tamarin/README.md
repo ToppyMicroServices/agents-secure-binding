@@ -4,7 +4,9 @@ The [original theory](direct_acceptance.spthy) covers the direct acceptance orde
 [SSOT §§10, 12, 17 and 22](../../docs/SSOT.md). It originated with draft PR #109 at
 `ecdf6ce49d12b7c362fb6aaff87b7ecb3abcf8d9` (§13.2 channel binding, §15
 acceptance, §16 freshness/replay, and the abstract request context of §18).
-It is not a refinement proof for Go, a wire-format test, or a proof of -09.
+Those are the proposal's section numbers. The [published -09](../../docs/ietf-draft-alignment.md)
+uses Section 18 for deployment topologies. This theory supplies no Go
+refinement, wire-format or public-draft conformance proof.
 
 One honest issuer and holder are modeled per verifier namespace. Each namespace
 uses a fixed scope and trusted static expected contexts. Setup supplies the

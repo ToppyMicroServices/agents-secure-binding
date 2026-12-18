@@ -5,9 +5,15 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/asb-formal.yaml"
-      - "formal/quint/**"
-      - "formal/tamarin/**"
-      - "docs/SSOT.md"
+      - "formal/**"
+      - "docs/SSOT.*"
+      - "docs/ietf-draft-alignment.md"
+      - "scripts/render-ssot.sh"
+      - "docs/asb-taskcoord-human-request-binding-v1.md"
+      - "docs/agent-to-human-relay-v1.md"
+      - "pkg/humanrelay/**"
+      - "pkg/taskcoord/asbbinding/**"
+      - "pkg/taskcoord/sqlitestore/**"
       - "docs/draft06-a2a-profile.md"
       - "docs/production-deployment-profile.md"
       - "docs/redis-failover-runbook.md"
@@ -18,9 +24,15 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/asb-formal.yaml"
-      - "formal/quint/**"
-      - "formal/tamarin/**"
-      - "docs/SSOT.md"
+      - "formal/**"
+      - "docs/SSOT.*"
+      - "docs/ietf-draft-alignment.md"
+      - "scripts/render-ssot.sh"
+      - "docs/asb-taskcoord-human-request-binding-v1.md"
+      - "docs/agent-to-human-relay-v1.md"
+      - "pkg/humanrelay/**"
+      - "pkg/taskcoord/asbbinding/**"
+      - "pkg/taskcoord/sqlitestore/**"
       - "docs/draft06-a2a-profile.md"
       - "docs/production-deployment-profile.md"
       - "docs/redis-failover-runbook.md"
@@ -33,6 +45,16 @@ permissions:
   contents: read
 
 jobs:
+  specification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check source, renderer and published SSOT copies
+        run: sh scripts/render-ssot.sh --check
+
   quint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -88,3 +110,47 @@ jobs:
           export PATH="$tools:$PATH"
           tamarin-prover --version
           formal/tamarin/run.sh
+
+  proverif:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Build ProVerif 2.05 without the interactive simulator
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ocaml
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o proverif.tar.gz https://proverif.inria.fr/proverif2.05.tar.gz
+          echo "4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4  proverif.tar.gz" | sha256sum --check
+          tar -xzf proverif.tar.gz
+          cd proverif2.05
+          ./build -nointeract
+          pwd >> "$GITHUB_PATH"
+      - name: Check result handling and prove both query sets
+        shell: bash
+        run: |
+          sh formal/proverif/test-results.sh
+          sh formal/proverif/run.sh
+          sh formal/proverif/run_human_ingress.sh
+
+  tla:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check durable gate, Human ingress and relay with TLC 2.19
+        shell: bash
+        run: |
+          export TLA2TOOLS_JAR="$RUNNER_TEMP/tla2tools.jar"
+          curl -fsSL --retry 3 -o "$TLA2TOOLS_JAR" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $TLA2TOOLS_JAR" | sha256sum --check
+          export JAVA_BIN="$JAVA_HOME_21_X64/bin/java"
+          export JAVA_TOOL_OPTIONS="-Xmx1024m -XX:ActiveProcessorCount=2"
+          sh formal/tla/run.sh
+          sh formal/tla/run_human.sh
