@@ -24,6 +24,7 @@ import (
 // establish the number of increments, and a second dispatch cannot hide.
 type incrementSink struct {
 	path                string
+	mandate             lp.Mandate
 	loseReply           bool
 	dispatches, queries atomic.Int32
 }
@@ -34,11 +35,15 @@ func (s *incrementSink) execute(_ context.Context, id string, request lp.Request
 		!slices.Equal(solution.Effective, []string{"increment"}) {
 		return lp.EffectResult{}, lp.ErrBinding
 	}
+	digest, err := lp.DigestExecution(id, s.mandate, request)
+	if err != nil {
+		return lp.EffectResult{}, err
+	}
 	f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		return lp.EffectResult{}, err
 	}
-	line := id + "\n"
+	line := id + " " + digest + "\n"
 	_, writeErr := f.WriteString(line)
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return lp.EffectResult{}, err
@@ -49,21 +54,25 @@ func (s *incrementSink) execute(_ context.Context, id string, request lp.Request
 	return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest(line)}, nil
 }
 
-func (s *incrementSink) reconcile(_ context.Context, record lp.ExecutionRecord, _ lp.Request) (lp.EffectResult, error) {
+func (s *incrementSink) reconcile(_ context.Context, record lp.ExecutionRecord, request lp.Request) (lp.EffectResult, error) {
 	if s.queries.Add(1) == 1 {
 		return lp.EffectResult{}, errors.New("synthetic downstream temporarily unavailable")
 	}
+	digest, err := lp.DigestExecution(record.OperationID, s.mandate, request)
+	if err != nil || digest != record.RequestDigest {
+		return lp.EffectResult{}, lp.ErrBinding
+	}
 	b, err := os.ReadFile(s.path)
-	if err != nil || string(b) != record.OperationID+"\n" {
+	if err != nil || string(b) != record.OperationID+" "+digest+"\n" {
 		return lp.EffectResult{}, lp.ErrOutcomeUnknown
 	}
 	return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest(string(b))}, nil
 }
 
-func (s *incrementSink) check(t *testing.T, id string, count, queries int) {
+func (s *incrementSink) check(t *testing.T, line string, count, queries int) {
 	t.Helper()
 	b, err := os.ReadFile(s.path)
-	if err != nil || string(b) != strings.Repeat(id+"\n", count) || int(s.dispatches.Load()) != count || int(s.queries.Load()) != queries {
+	if err != nil || string(b) != strings.Repeat(line, count) || int(s.dispatches.Load()) != count || int(s.queries.Load()) != queries {
 		t.Fatalf("unexpected effect boundary: dispatches=%d bytes=%d queries=%d err=%v", s.dispatches.Load(), len(b), s.queries.Load(), err)
 	}
 }
@@ -99,6 +108,8 @@ func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, prev
 			f.record = previous.record
 			f.signer, f.authority, f.actor = previous.signer, previous.authority, previous.actor
 			f.nonce.Store(previous.nonce.Load())
+		} else {
+			sink.mandate = f.record.Mandate
 		}
 		f.policies = NewPolicies()
 		if err = f.policies.Put(f.record); err != nil {
@@ -155,20 +166,25 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			line := op.ID + " " + digest + "\n"
 			request := func(mode string, status int, code string) *lp.ExecutionRecord {
 				t.Helper()
 				c := h.challenge(t, h.client, mode)
 				p := h.proof(t, c, nil)
 				var input any
 				if mode == "reconcile" {
-					input = HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: op, Proof: p}
+					input = HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: h.f.op, Proof: p}
 				} else {
-					input = HTTPExecuteRequest{ChallengeID: c.ChallengeID, Operation: op, Proof: p, Capability: capability}
+					input = HTTPExecuteRequest{ChallengeID: c.ChallengeID, Operation: h.f.op, Proof: p, Capability: capability}
 				}
 				got, raw, _ := h.post(t, h.client, "/"+mode, input)
 				var result HTTPResponse
+				var expected lp.ExecutionState
+				if code == "outcome_unknown" {
+					expected = lp.ExecutionUnknown
+				}
 				if got != status || json.Unmarshal(raw, &result) != nil || result.Error != code || result.Capability != nil ||
-					(result.Execution != nil) != (status == http.StatusOK) || (result.State == lp.ExecutionUnknown) != (code == "outcome_unknown") {
+					(result.Execution != nil) != (status == http.StatusOK) || result.State != expected {
 					t.Fatalf("%s returned HTTP %d, expected %d and %q", mode, got, status, code)
 				}
 				return result.Execution
@@ -178,7 +194,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				if _, err = store.Lookup(ctx, op.ID, digest); !errors.Is(err, lp.ErrExecutionNotFound) {
 					t.Fatalf("denial recorded an execution: %v", err)
 				}
-				sink.check(t, op.ID, 0, 0)
+				sink.check(t, line, 0, 0)
 				return
 			}
 			var receipt *lp.ExecutionRecord
@@ -191,7 +207,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 					if err != nil || entry.State != lp.ExecutionUnknown || entry.EvidenceDigest != "" {
 						t.Fatal("uncertainty not retained", err)
 					}
-					sink.check(t, op.ID, 1, reads)
+					sink.check(t, line, 1, reads)
 				}
 				unknown("execute", 0)
 				h.server.Close()
@@ -205,6 +221,22 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				store = reopened
 				h = incrementApp(t, store, sink, h.f)
 				unknown("execute", 0)
+				// A second valid mandate changes the request digest, even for
+				// the same action and operation ID. Neither path may reuse it.
+				original := capability
+				h.f.record.Mandate.ID += "-other"
+				h.f.op.MandateID = h.f.record.Mandate.ID
+				if err := h.f.policies.Put(h.f.record); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.SyncMandates(ctx, []lp.Mandate{m, h.f.record.Mandate}); err != nil {
+					t.Fatal(err)
+				}
+				capability = h.authorize(t)
+				request("execute", http.StatusForbidden, "authorization_denied")
+				request("reconcile", http.StatusForbidden, "authorization_denied")
+				sink.check(t, line, 1, 0)
+				h.f.record.Mandate, h.f.op, capability = m, op, original
 				// An execute authorization is not a recovery authorization. The
 				// caller's reported outcome must not become the recovery source.
 				c := h.challenge(t, h.client, "execute")
@@ -222,7 +254,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				if status != http.StatusBadRequest {
 					t.Fatal("caller outcome accepted as input")
 				}
-				sink.check(t, op.ID, 1, 0)
+				sink.check(t, line, 1, 0)
 				unknown("reconcile", 1)
 				unknown("execute", 1)
 				receipt = request("reconcile", http.StatusOK, "")
@@ -231,14 +263,14 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				receipt = request("execute", http.StatusOK, "")
 			}
 			entry, err := store.Lookup(ctx, op.ID, digest)
-			if err != nil || entry != *receipt || entry.State != lp.ExecutionSucceeded || entry.EvidenceDigest != testDigest(op.ID+"\n") {
+			if err != nil || entry != *receipt || entry.State != lp.ExecutionSucceeded || entry.EvidenceDigest != testDigest(line) {
 				t.Fatal("receipt differs from authoritative increment", err)
 			}
 			for _, mode := range []string{"execute", "reconcile"} {
 				if *request(mode, http.StatusOK, "") != entry {
 					t.Fatal("terminal receipt changed")
 				}
-				sink.check(t, op.ID, 1, queries)
+				sink.check(t, line, 1, queries)
 			}
 		})
 	}
