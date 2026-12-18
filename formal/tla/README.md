@@ -67,7 +67,23 @@ Accordingly:
 
 ## Running TLC
 
-Use a verified `tla2tools.jar`:
+CI uses Java 21 and the [v1.7.4 JAR](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar)
+(TLC 2.19, SHA-256
+`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`)
+for all three finite checks. Each runner uses a private temporary directory.
+It compares the top-level `*Invariant` definitions with the active configuration
+and checks completion, distinct states and an empty queue. A changed model
+or bound requires review of these expectations.
+
+| Model | Enabled invariants | Distinct states | Depth |
+| --- | ---: | ---: | ---: |
+| DurableGate | 11 | 1,555,674 | 47 |
+| HumanIngressCommitRetry | 9 | 165,185 | 21 |
+| HumanRelayDispatch | 10 | 168,100 | 17 |
+
+These counts were reproduced with the pinned JAR on 18 December 2026.
+The older result files describe earlier runs, including different builds
+of the Human checker. Use a verified `tla2tools.jar`:
 
 ```sh
 TLA2TOOLS_JAR=/path/to/tla2tools.jar \
@@ -108,9 +124,10 @@ TLA2TOOLS_JAR=/path/to/tla2tools.jar \
 The models treat journal writes and dispatch reservations as atomic, but do not
 make an external effect atomic with those writes. Ghost effect/provider truth is
 never used by an implementation action; only the modeled environment may turn
-it into trusted reconciliation evidence. Human ingress does not yet compose
-`operationjournal.AcceptanceStore` with TaskCoord mutation, and the relay has no
-production durable Store, fencing, or provider-reconciliation adapter. No
-refinement to current Go code is claimed. See
+it into trusted reconciliation evidence. The single-host SQLite transaction,
+Linux file-backed dispatch and trusted reconciliation interface cover parts
+of these contracts. They do not establish durable agreement across hosts or
+the truth of a live provider's history. No refinement to current Go code is
+claimed. See
 `../HUMAN_COORDINATION_MAP.md` and `HUMAN_RESULTS.md` for the mappings,
 assumptions, exact finite bounds, and recorded results.

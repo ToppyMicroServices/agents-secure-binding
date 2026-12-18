@@ -1,8 +1,10 @@
 % Options for packages loaded elsewhere
 \PassOptionsToPackage{unicode}{hyperref}
 \PassOptionsToPackage{hyphens}{url}
+\PassOptionsToPackage{dvipsnames,svgnames,x11names}{xcolor}
 %
 \documentclass[
+  a4paper,
 ]{article}
 \usepackage{amsmath,amssymb}
 \usepackage{iftex}
@@ -18,8 +20,6 @@
 \usepackage{lmodern}
 \ifPDFTeX\else
   % xetex/luatex font selection
-  \setmainfont[]{DejaVu Serif}
-  \setmonofont[]{DejaVu Sans Mono}
 \fi
 % Use upquote if available, for straight quotes in verbatim environments
 \IfFileExists{upquote.sty}{\usepackage{upquote}}{}
@@ -38,45 +38,7 @@
   \KOMAoptions{parskip=half}}
 \makeatother
 \usepackage{xcolor}
-\usepackage[margin=0.85in]{geometry}
-\usepackage{color}
-\usepackage{fancyvrb}
-\newcommand{\VerbBar}{|}
-\newcommand{\VERB}{\Verb[commandchars=\\\{\}]}
-\DefineVerbatimEnvironment{Highlighting}{Verbatim}{commandchars=\\\{\}}
-% Add ',fontsize=\small' for more characters per line
-\newenvironment{Shaded}{}{}
-\newcommand{\AlertTok}[1]{\textcolor[rgb]{1.00,0.00,0.00}{\textbf{#1}}}
-\newcommand{\AnnotationTok}[1]{\textcolor[rgb]{0.38,0.63,0.69}{\textbf{\textit{#1}}}}
-\newcommand{\AttributeTok}[1]{\textcolor[rgb]{0.49,0.56,0.16}{#1}}
-\newcommand{\BaseNTok}[1]{\textcolor[rgb]{0.25,0.63,0.44}{#1}}
-\newcommand{\BuiltInTok}[1]{\textcolor[rgb]{0.00,0.50,0.00}{#1}}
-\newcommand{\CharTok}[1]{\textcolor[rgb]{0.25,0.44,0.63}{#1}}
-\newcommand{\CommentTok}[1]{\textcolor[rgb]{0.38,0.63,0.69}{\textit{#1}}}
-\newcommand{\CommentVarTok}[1]{\textcolor[rgb]{0.38,0.63,0.69}{\textbf{\textit{#1}}}}
-\newcommand{\ConstantTok}[1]{\textcolor[rgb]{0.53,0.00,0.00}{#1}}
-\newcommand{\ControlFlowTok}[1]{\textcolor[rgb]{0.00,0.44,0.13}{\textbf{#1}}}
-\newcommand{\DataTypeTok}[1]{\textcolor[rgb]{0.56,0.13,0.00}{#1}}
-\newcommand{\DecValTok}[1]{\textcolor[rgb]{0.25,0.63,0.44}{#1}}
-\newcommand{\DocumentationTok}[1]{\textcolor[rgb]{0.73,0.13,0.13}{\textit{#1}}}
-\newcommand{\ErrorTok}[1]{\textcolor[rgb]{1.00,0.00,0.00}{\textbf{#1}}}
-\newcommand{\ExtensionTok}[1]{#1}
-\newcommand{\FloatTok}[1]{\textcolor[rgb]{0.25,0.63,0.44}{#1}}
-\newcommand{\FunctionTok}[1]{\textcolor[rgb]{0.02,0.16,0.49}{#1}}
-\newcommand{\ImportTok}[1]{\textcolor[rgb]{0.00,0.50,0.00}{\textbf{#1}}}
-\newcommand{\InformationTok}[1]{\textcolor[rgb]{0.38,0.63,0.69}{\textbf{\textit{#1}}}}
-\newcommand{\KeywordTok}[1]{\textcolor[rgb]{0.00,0.44,0.13}{\textbf{#1}}}
-\newcommand{\NormalTok}[1]{#1}
-\newcommand{\OperatorTok}[1]{\textcolor[rgb]{0.40,0.40,0.40}{#1}}
-\newcommand{\OtherTok}[1]{\textcolor[rgb]{0.00,0.44,0.13}{#1}}
-\newcommand{\PreprocessorTok}[1]{\textcolor[rgb]{0.74,0.48,0.00}{#1}}
-\newcommand{\RegionMarkerTok}[1]{#1}
-\newcommand{\SpecialCharTok}[1]{\textcolor[rgb]{0.25,0.44,0.63}{#1}}
-\newcommand{\SpecialStringTok}[1]{\textcolor[rgb]{0.73,0.40,0.53}{#1}}
-\newcommand{\StringTok}[1]{\textcolor[rgb]{0.25,0.44,0.63}{#1}}
-\newcommand{\VariableTok}[1]{\textcolor[rgb]{0.10,0.09,0.49}{#1}}
-\newcommand{\VerbatimStringTok}[1]{\textcolor[rgb]{0.25,0.44,0.63}{#1}}
-\newcommand{\WarningTok}[1]{\textcolor[rgb]{0.38,0.63,0.69}{\textbf{\textit{#1}}}}
+\usepackage[margin=22mm,headheight=15pt]{geometry}
 \usepackage{longtable,booktabs,array}
 \usepackage{calc} % for calculating minipage widths
 % Correct order of tables after \paragraph or \subparagraph
@@ -91,6 +53,26 @@
 \providecommand{\tightlist}{%
   \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
 \setcounter{secnumdepth}{-\maxdimen} % remove section numbering
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\usepackage{fancyhdr,titlesec,fvextra,xurl}
+\definecolor{ink}{HTML}{163750}
+\definecolor{accent}{HTML}{08675E}
+\titleformat{\section}{\LARGE\bfseries\color{ink}}{}{0pt}{}
+\titleformat{\subsection}{\Large\bfseries\color{ink}}{}{0pt}{}
+\titleformat{\subsubsection}{\large\bfseries\color{accent}}{}{0pt}{}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{accent}ASB\quad SECURITY PROFILE}
+\fancyfoot[R]{\sffamily\small\thepage}
+\renewcommand{\headrulewidth}{0.35pt}
+\renewcommand{\arraystretch}{1.22}
+\setlength{\tabcolsep}{4pt}
+\BeforeBeginEnvironment{longtable}{\begingroup\small}
+\AfterEndEnvironment{longtable}{\endgroup}
+\RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\small,breaklines,breakanywhere}
+\raggedbottom
+\fancyhead[R]{\sffamily\small\color{ink}Draft v0.5-review4}
 \ifLuaTeX
   \usepackage{selnolig}  % disable illegal ligatures
 \fi
@@ -98,7 +80,12 @@
 \IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
 \urlstyle{same}
 \hypersetup{
-  hidelinks,
+  pdftitle={Session-Bound Agent Identity Profile},
+  colorlinks=true,
+  linkcolor={Maroon},
+  filecolor={Maroon},
+  citecolor={Blue},
+  urlcolor={accent},
   pdfcreator={LaTeX via pandoc}}
 
 \author{}
@@ -106,14 +93,10 @@
 
 \begin{document}
 
-{
-\setcounter{tocdepth}{3}
-\tableofcontents
-}
 \section{Session-Bound Agent Identity
 Profile}\label{session-bound-agent-identity-profile}
 
-Draft v0.5-review3
+Draft v0.5-review4
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -123,101 +106,174 @@ SPDX-License-Identifier: Apache-2.0
 
 \subsection{Abstract}\label{abstract}
 
-This profile binds upper-layer identity and authorization material to
-one accepted TLS 1.3 session and to the attestation facts accepted for
-that session. It is not a TLS extension and it does not depend on AGTP,
-Agent2Agent, or any other application protocol for its trust model.
+This profile binds upper-layer identity and authorization material to an
+accepted TLS 1.3 session and to post-handshake platform-attestation
+facts. It uses accepted TLS/exported-authenticator results as inputs; it
+does not verify TLS 1.3, define a TLS extension, or define attested TLS.
+It is application-protocol neutral at D0 through D2 and does not depend
+on any application protocol to supply the trust model described here.
 
-The verifier accepts a peer only when the authenticated identity,
-session binding, freshness state, attestation state, and local policy
-all describe the same intended session, platform, service, agent, task,
-and authority boundary.
+This profile is not a TLS extension. It is an application-profile
+acceptance gate that consumes TLS 1.3, exported-authenticator, exporter,
+and attestation results.
 
-\subsection{1. Status and scope}\label{status-and-scope}
+The core rule is simple: a verifier accepts a peer only when the
+peer\textquotesingle s authenticated identity, session binding,
+freshness state, and local policy all refer to the same intended
+session, platform, service, agent, task, and authority boundary.
 
-This is a repository security-hardening profile. It does not define a
-new TLS handshake, attestation evidence format, identity provider, or
-application core protocol. It composes existing mechanisms and adds
-fail-closed acceptance rules.
+\subsection{1. Status}\label{1-status}
 
-The key words \textbf{MUST}, \textbf{MUST NOT}, \textbf{REQUIRED},
-\textbf{SHALL}, \textbf{SHALL NOT}, \textbf{SHOULD}, \textbf{SHOULD
-NOT}, \textbf{RECOMMENDED}, \textbf{NOT RECOMMENDED}, \textbf{MAY}, and
-\textbf{OPTIONAL} are interpreted as in BCP 14, RFC 2119, and RFC 8174
-when they appear in capitals.
+This is a repository security-hardening profile. It is not an IETF
+consensus document and it does not define a new TLS handshake, a TLS
+extension, a new attestation evidence format, a new identity provider,
+or a new application core protocol.
 
-A rule belongs in this profile when omitting it could cause one of these
-failures:
+Within this repository, this Markdown file is the normative source for
+the profile. Rendered specifications, notes, reports, and tests are
+derived from it unless they explicitly say otherwise.
+
+Direct-Agent v1 has two distinct D2 constructions in this document.
+Section 11 defines the reference encoding and Section 11.2 specifies the
+deployed \nolinkurl{pkg/production} encoding. A deployment MUST select
+one locally before verification. The same token version does not imply
+identical exporter inputs or replay namespaces. Section 16 gives the
+matching replay rules. The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/ietf-draft-alignment.md}{public-draft
+comparison} records the separate experimental V2 profile and the limits
+of interoperability.
+
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+"SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+"OPTIONAL" are to be interpreted as described in BCP 14, RFC 2119 and
+RFC 8174 when, and only when, they appear in all capitals.
+
+Normative requirements in this file apply to the profile behavior, not
+to a particular library layout. Implementation-status sections are
+descriptive unless they use the BCP 14 keywords above. Appendix D is
+non-normative.
+
+The review boundary is intentionally narrow. TLS 1.3, certificate-path
+validation, exporter computation, and key-schedule security are trusted
+components supplied by the deployment TLS stack. Attestation evidence
+syntax and appraisal policy are supplied by a concrete binding profile
+or deployment appraisal profile. This profile specifies how the verifier
+uses the accepted session, accepted binder values, authenticated grants,
+replay state, and local policy before returning a profile-authenticated
+identity.
+
+\subsection{2. Terms}\label{2-terms}
+
+Session-Bound Agent Identity Profile means an application-profile
+acceptance gate over ordinary TLS 1.3, post-handshake platform
+attestation, session binding, authenticated identity material, and
+verifier-local policy. It is not a TLS extension. Platform attestation
+does not replace the TLS handshake and does not authenticate the
+platform before a TLS channel exists.
+
+The older shorthand \texttt{aTLS} is reserved for existing CoCos
+implementation code paths, package names, or historical text. It is a
+legacy implementation name, not a claim that this profile defines
+attested TLS or a TLS extension. New profile text should use
+"Session-Bound Agent Identity Profile" for the complete D0-D6 profile
+and "accepted TLS/exported-authenticator and attestation facts" for the
+consumed lower-layer inputs.
+
+Repository artifacts may contain AGTP-named packages, tests, claim
+aliases, or historical notes. In this profile, AGTP is an
+implementation/reference namespace only. It is not an
+application-protocol dependency, not an authority source, and not part
+of the trust model.
+
+Identity Grant means an authority statement issued by a Manager or
+another locally trusted policy authority. It authorizes upper-layer
+identity, task, and authorization values.
+
+Session Binding Statement means a holder-of-key proof that binds one
+verified Identity Grant to one accepted TLS or exported-authenticator
+session. It does not authorize service, tenant, task, scope, resource,
+or capability values.
+
+Expected values are verifier-local policy inputs. Observed values are
+values extracted from authenticated grants, session-bound statements,
+attestation claims, trusted manifests, or locally derived request state.
+Observed values do not become expected values without a trusted local
+policy decision.
+
+Acceptance decision means the point at which a verifier returns a peer
+identity or authorization result to the application as
+profile-authenticated. Replay state that protects one-shot bindings is
+committed before this decision is returned.
+
+\subsection{3. Scope}\label{3-scope}
+
+This profile covers the checks needed before an application treats an
+accepted TLS peer as the intended platform, service, agent, task, or
+authorized actor. It focuses on fail-closed binding across three classes
+of facts:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  accepted TLS and post-handshake attestation facts;
+\item
+  authenticated identity and authorization material;
+\item
+  verifier-local expected policy.
+\end{enumerate}
+
+Out of scope:
 
 \begin{itemize}
 \tightlist
 \item
-  accepting a binding from the wrong live TLS or attestation session;
+  selecting a specific identity provider;
 \item
-  accepting the right platform for the wrong service, tenant, agent,
-  task, or authority boundary;
+  standardizing a concrete wire-token format;
 \item
-  accepting replayed, stale, missing, downgraded, or partly verified
-  state;
+  changing attestation evidence formats;
 \item
-  treating peer-selected metadata as verifier policy;
+  changing lower-layer TLS or post-handshake attestation wire protocols;
 \item
-  reusing a security result outside the session or request for which it
-  was produced.
+  proving a complete end-to-end authorization model;
+\item
+  defining generic OAuth, OIDC, JWT, JWS, CWT, or COSE behavior except
+  where this profile relies on them for fail-closed acceptance.
 \end{itemize}
 
-Out of scope are generic OAuth, OIDC, JWT, JWS, CWT, COSE, DID, VC, TLS,
-and attestation behavior except where this profile uses them for
-fail-closed acceptance.
+A requirement belongs in this profile when omitting it could cause any
+of these acceptance failures:
 
-Normative requirements apply to profile behavior, not to a package name
-or library layout. Implementation-status text is descriptive unless it
-uses BCP 14 keywords.
+\begin{itemize}
+\tightlist
+\item
+  a binding from the wrong live TLS or attestation session is accepted;
+\item
+  the right platform is accepted for the wrong service, tenant, agent,
+  task, or authority boundary;
+\item
+  replay, stale state, missing state, or required-mode downgrade is
+  accepted;
+\item
+  peer-selected metadata becomes verifier policy;
+\item
+  a security result, authorization decision, or verification result is
+  reused outside the session or request for which it was produced.
+\end{itemize}
 
-\subsection{2. Terms}\label{terms}
+\subsection{4. Relationship to existing
+specifications}\label{4-relationship-to-existing-specifications}
 
-\textbf{Session-Bound Agent Identity Profile} means an
-application-profile acceptance gate over ordinary TLS 1.3,
-post-handshake platform attestation, session binding, authenticated
-identity material, and verifier-local policy.
-
-\textbf{Identity Grant} means an authority statement issued by a Manager
-or another locally trusted policy authority. It authorizes upper-layer
-identity, task, and authorization values. It does not prove presence on
-the current TLS session.
-
-\textbf{Session Binding Statement} means a holder-of-key proof that
-binds one verified Identity Grant to one accepted TLS or
-exported-authenticator session. It does not authorize service, tenant,
-task, scope, resource, or capability values.
-
-\textbf{Expected values} are verifier-local policy inputs.
-\textbf{Observed values} are extracted from authenticated grants,
-session-bound statements, attestation claims, trusted manifests, or
-locally derived request state. Observed values do not become expected
-values without a trusted local policy decision.
-
-\textbf{Acceptance decision} means returning a peer identity or
-authorization result to the application as profile-authenticated. Replay
-state for one-shot bindings is committed before this decision is
-returned.
-
-The older shorthand \texttt{aTLS} is reserved for existing CoCos
-implementation code, package names, and historical text. AGTP-named
-packages, tests, claim aliases, and notes may remain in the repository.
-In this profile, AGTP is an implementation/reference namespace only; it
-is not an application-protocol dependency or authority source.
-
-\subsection{3. Relationship to existing
-work}\label{relationship-to-existing-work}
-
-Most inputs are already standardized. This profile fixes how they are
-combined for one acceptance decision.
+Most building blocks are already standardized. This profile composes
+them and adds repository-specific fail-closed requirements for identity,
+session binding, replay, canonical references, local policy comparison,
+and cache safety.
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2200}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Area
@@ -233,57 +289,154 @@ Profile decision
 Normative keywords & BCP 14: RFC 2119 and RFC 8174 & Keywords apply to
 this repository profile only. \\
 OAuth roles and authorization vocabulary & RFC 6749 and RFC 9396 &
-\texttt{scope}, \texttt{resource}, and \texttt{authorization\_details}
-are usable vocabulary, not a complete trust model. \\
-JWT/JWS syntax and safety & RFC 7519, RFC 7515, RFC 8725 & The two-token
-Identity Grant plus Session Binding Statement model is
-profile-specific. \\
-Proof of possession & RFC 7800 and RFC 8705 & The Agent confirmation-key
-rule follows the PoP pattern. \\
+Manager, Agent, relying party, \texttt{scope}, \texttt{resource}, and
+\nolinkurl{authorization_details} are mapped by this profile. \\
+JWT/JWS syntax and safety & RFC 7519, RFC 7515, and RFC 8725 & The
+two-token Identity Grant plus Session Binding Statement model, profile
+token type/version, \texttt{grant\_hash}, and the mandatory claim set
+are profile choices. Legacy AGTP adapters may expose compatibility claim
+names, but those names are not normative profile names. \\
+Proof-of-possession pattern & RFC 7800 and RFC 8705 & The Agent
+confirmation-key rule follows the PoP pattern. The exact Session Binding
+Statement claims are profile-specific. \\
 TLS channel binding and exported authenticators & RFC 9266 and RFC 9261
 & The profile consumes accepted lower-layer binding facts. It does not
-define a new TLS exporter format. \\
+define a new TLS exporter or exported-authenticator format. \\
 Remote attestation roles & RFC 9334 & The attestation-binder hash,
-accepted-evidence policy, and L1/L2 wiring are profile details. \\
+accepted-evidence policy, and D1/D2 wiring are profile details. \\
 CWT/COSE & RFC 8392 and RFC 9052 & CWT/COSE is an alternative encoding
-for the same semantics. \\
+for the same semantics, not a different trust model. \\
 Wallets, DID, and verifiable credentials & Deployment-specific; related
-work includes W3C DID and VC specifications & A wallet can store
-credentials, protect holder keys, and present session-bound material.
-Wallet labels and UI metadata are not verifier policy. \\
-AGTP and CoCos & Repository drafts, adapters, and implementation
-experience & These remain informative references for implementation
-shape, test vectors, and lower-layer attestation/TLS wiring. They are
-not normative application-protocol dependencies. \\
-HTTP response caching & RFC 9111 & Security-state objects and
-verification results are not cacheable acceptance evidence. \\
+work includes W3C DID and Verifiable Credentials specifications & A
+wallet can act as the holder-side presenter: store grants or
+credentials, protect confirmation keys, and create or present
+session-bound material after verifier challenge. Wallet metadata,
+display names, card fields, and credential labels are not verifier
+policy and do not replace Identity Grant, Session Binding Statement,
+replay, or local-policy checks. \\
+Repository implementation references & AGTP drafts/adapters and CoCos
+legacy \texttt{pkg/atls} implementation experience & These remain useful
+references for implementation, test vectors, and session/attestation
+wiring. They are not normative application-protocol dependencies for
+this profile. \\
+HTTP response caching & RFC 9111 & The core rule is that security-state
+objects and verification results are not cacheable acceptance evidence.
+Detailed response-cache guidance is separated into
+\nolinkurl{docs/http-cache-profile.md}. \\
+OIDC & OpenID Connect Core & OIDC is vocabulary only. This profile does
+not require OIDC. \\
+D0-D6, Identity Grant, Session Binding Statement, canonical references &
+Not standardized as one combined profile & These are local names for
+fail-closed identity binding. \\
 \end{longtable}
 
-\subsection{4. Threat model and layer
-model}\label{threat-model-and-layer-model}
+\subsection{5. Threat model}\label{5-threat-model}
 
-The attacker can observe, replay, reorder, relay, or substitute network
-and application messages. The attacker can supply malicious peer
-metadata and can run another Agent on the same host or deployment
+The attacker can observe, replay, reorder, or relay network messages.
+The attacker can provide malicious application metadata. The attacker
+can run another Agent on the same machine or in the same deployment
 environment.
 
-The lower layers are assumed to validate TLS 1.3, exported
-authenticators, and platform evidence correctly. This profile defines
-what must be bound to those facts before the application treats the peer
-as the intended actor.
+In the Alice-side example, malware may influence peer-provided metadata
+or try to reuse old grants or binding statements. It does not fully
+control Alice\textquotesingle s verifier process, local policy store, OS
+sandbox, keychain, or trusted Manager key configuration.
 
-Out of scope are a fully compromised verifier process or local policy
-store, a malicious trusted Manager, compromise of all local secret
-storage, denial of service, and side channels outside the
-identity-binding path.
+The lower layers are assumed to implement TLS 1.3 validation,
+exported-authenticator validation, and platform-evidence appraisal
+correctly. This profile defines the identity and policy material that
+must be bound to those lower-layer facts before the application accepts
+the peer as the intended Agent.
+
+If the deployment accepts an insecure TLS connection, disables
+certificate validation where it is required, or appraises attestation
+evidence incorrectly, this profile cannot repair that lower-layer
+decision. The profile\textquotesingle s checks start from the accepted
+session and accepted appraisal result.
+
+Out of scope for this threat model:
+
+\begin{itemize}
+\tightlist
+\item
+  a fully compromised verifier process or local policy store;
+\item
+  a malicious or compromised trusted Manager or policy authority;
+\item
+  compromise of all local secret storage, OS isolation, or keychain
+  controls;
+\item
+  denial of service;
+\item
+  side-channel leakage outside the identity-binding path.
+\end{itemize}
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3333}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
-Layer
+Threat
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Required design consequence
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Network relay or borrowed attestation & Bind the verified grant to the
+accepted TLS exporter context, one-shot session binding, endpoint-key
+confirmation, and attestation-binder hash when present. \\
+Replay of old grants or bindings & Use \texttt{iat}, \texttt{exp},
+unique IDs, and one-shot nonce or binding state. Required-mode
+deployments fail closed when replay state is unavailable. \\
+Same-machine wrong-Agent & Keep Manager keys and Agent confirmation keys
+in separate trust domains. Accept only a Session Binding Statement
+signed by the grant-authorized confirmation key or by a key explicitly
+authorized by local policy. \\
+Peer-provided metadata injection & Build accepted identity only from
+authenticated grants, session-bound statements, and local expected
+policy. \\
+Service, tenant, deployment, task, or capability diversion & Compare D3
+through D6 values against local expected values. Required dimensions
+fail closed when expected values are missing or ambiguous. \\
+Token substitution between grant and binding & Carry a domain-separated
+\texttt{grant\_hash} over the exact signed grant bytes. Reject
+mismatched grant and binding pairs. \\
+Key rotation, stale key, or revocation failure & Reject unknown, stale,
+retired, or revoked Manager keys, Agent binding keys, and grant IDs.
+Remote key sources need freshness and failure behavior. \\
+Cache confusion or cross-authority leakage & Do not reuse identity
+tokens, binding statements, attestation evidence, authorization
+decisions, or verification results as acceptance evidence. \\
+Gateway route confusion & In gateway-terminated deployments,
+authenticate the gateway-to-Agent route. Gateway session binding alone
+proves only the gateway endpoint. \\
+Semantic alias or fuzzy-match confusion & Use canonical identifiers for
+decision-sensitive semantic values. Fuzzy matching, alias repair, or
+model interpretation is not an acceptance authority. \\
+\end{longtable}
+
+If Alice\textquotesingle s verifier, local expected-policy source, or
+trusted key store is fully compromised, token design alone cannot
+recover security. Those cases require host isolation, policy-file
+integrity, secret isolation, process isolation, and operational controls
+outside this profile.
+
+\subsection{6. Dimension model}\label{6-dimension-model}
+
+The dimension model separates lower-layer session and attestation
+binding from upper-layer deployment, agent, task, and authorization
+policy. Other profiles may collapse, rename, or extend these dimensions
+if they preserve the same fail-closed checks.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2200}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Dimension
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
 Verification target
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
@@ -293,31 +446,142 @@ Main failure class
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-L0 & Live TLS channel & MITM or session confusion \\
-L1 & Attested platform validity & Fake, malformed, or untrusted platform
+D0 & Live TLS channel & MITM or session confusion \\
+D1 & Attested platform validity & Fake, malformed, or untrusted platform
 evidence \\
-L2 & Attestation/authenticator-to-channel binding & Relay, replay, or
-borrowed evidence \\
-L3 & Service, tenant, deployment, environment & Service or tenant
-diversion \\
-L4 & Workload, process, Agent & Same-machine wrong-Agent \\
-L5 & Task, thread, context, delegation & Cross-task or context
-diversion \\
-L6 & Authorization or capability policy & Confused deputy or privilege
-escalation \\
+D2 & Attestation-to-channel or authenticator-to-channel binding & Relay,
+replay, or borrowed evidence \\
+D3 & Intended service, tenant, deployment, or environment & Service or
+tenant diversion \\
+D4 & Intended workload, process, or agent & Same-machine wrong-Agent \\
+D5 & Intended task, thread, context, or delegation & Cross-task or
+context diversion \\
+D6 & Intended authorization or capability policy & Confused deputy or
+privilege escalation \\
 \end{longtable}
 
-L0 through L2 are transport and attestation questions. L3 through L6
-require local expected policy.
+D0 through D2 can be tested with transport, attestation, and
+implementation regressions. D3 through D6 require explicit policy inputs
+before a verifier or application layer can enforce them consistently.
 
-\subsection{5. Authority and token
-model}\label{authority-and-token-model}
+\subsection{7. Application-protocol
+boundary}\label{7-application-protocol-boundary}
 
-The profile keeps three key roles separate.
+TLS and the TLS/attestation binding portion of the profile are
+responsible for D0 through D2:
+
+\begin{itemize}
+\tightlist
+\item
+  authenticating the live TLS channel;
+\item
+  appraising attested platform or VM evidence;
+\item
+  binding authenticator or attestation material to the accepted TLS
+  session.
+\end{itemize}
+
+An application profile carries or references the upper-layer identity
+and policy material needed for D3 through D6:
+
+\begin{itemize}
+\tightlist
+\item
+  intended service, tenant, deployment, or environment;
+\item
+  intended workload, process, or Agent;
+\item
+  intended task, thread, context, or delegation;
+\item
+  authorization or capability policy.
+\end{itemize}
+
+Relay defense remains a D2 session-binding question. Diversion and
+wrong-Agent prevention require D3 and D4 policy comparison. Task and
+capability checks then continue at D5 and D6.
+
+Current application-protocol drafts do not by themselves provide all
+semantic binding needed for service, tenant, Agent, task, capability,
+canonical-reference, replay, and local-policy checks. The application
+protocol may carry authenticated policy inputs, such as an Identity
+Grant, and bind them to the accepted TLS session through a Session
+Binding Statement. The verifier still compares the resulting observed
+values with local expected values before accepting the peer.
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1300}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3800}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Review item
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Question
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Profile requirement
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Negative-test anchor
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+SP-01 & Is identity material bound to the accepted TLS and attestation
+session? & Verify the Session Binding Statement against the
+request/exporter context, grant hash, audience, nonce, endpoint-key
+confirmation, attestation binder when present, and replay state. &
+relay; binder mismatch \\
+SP-02 & Which values are local policy and which are peer claims? &
+Compare service, tenant, deployment, agent, task, scope, resource, and
+authorization values against local expected policy. & diversion;
+wrong-Agent; binding confusion \\
+SP-03 & Which freshness values are one-shot? & Reject repeated Session
+Binding Statement IDs, nonces, or task-binding values when one-shot use
+is required. & replay \\
+SP-04 & What happens when grant or binding material is missing,
+unsupported, substituted, or partly verified? & Required mode fails
+closed. Neither Identity Grant nor Session Binding Statement is
+sufficient alone. & downgrade; nested-token substitution \\
+SP-05 & Which responses are safe for shared caching? & Treat
+caller-dependent responses as \texttt{private} with adequate
+partitioning or \texttt{no-store}. Do not cache security inputs or
+verification results as acceptance evidence. & caller-dependent cache
+leak \\
+SP-06 & Are semantic references canonical? & Reject non-canonical,
+ambiguous, fuzzy-matched, or receiver-repaired decision values. &
+semantic alias confusion \\
+SP-07 & Are Manager and Agent keys separated? & Reject Manager keys used
+as Agent confirmation keys and Agent keys used as Manager signing keys.
+& key-role confusion \\
+SP-08 & Is gateway routing authenticated? & In gateway mode, bind the
+gateway endpoint and the gateway-to-Agent route separately. & gateway
+route confusion \\
+\end{longtable}
+
+\subsection{8. Authority and key
+separation}\label{8-authority-and-key-separation}
+
+One implementation profile used in this repository is:
+
+\begin{verbatim}
+Identity Grant + session-bound profile + OAuth/OIDC-style semantics + JWT/JWS encoding
+\end{verbatim}
+
+OAuth and OIDC provide claim semantics and review vocabulary. JWT/JWS
+provides one signed-token encoding. CWT/COSE provides a compact binary
+encoding for the same trust model.
+
+The repository\textquotesingle s AGTP adapters are treated as one
+reference implementation namespace for this model. The profile does not
+rely on AGTP to supply security semantics, routing semantics, policy
+authority, or replay protection.
+
+The profile keeps three key roles separate:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Key role
@@ -330,208 +594,599 @@ Purpose
 \endlastfoot
 TLS endpoint key & Proves possession for the accepted TLS or
 exported-authenticator endpoint. \\
-Agent binding key & Signs the Session Binding Statement. \\
-Manager or policy-authority key & Signs Identity Grants. \\
+Agent binding key & Signs the Session Binding Statement that binds a
+verified grant to the accepted TLS session. \\
+Manager or policy-authority key & Signs Identity Grants that authorize
+intended deployment, Agent, task, or capability values. \\
 \end{longtable}
 
-These keys may be related by deployment policy, but they are not
-interchangeable by default. Manager signing keys MUST NOT be accepted as
-Agent confirmation keys. Agent confirmation keys MUST NOT be accepted as
-Manager or policy-authority signing keys. Endpoint keys are valid for
-session binding only when the verified grant or local policy explicitly
-authorizes that use.
+These keys may be related by deployment policy, but they MUST NOT be
+treated as the same key by default. The Manager key is a token-signing
+or policy-authority key, not a TLS endpoint key.
 
-The protected-header \texttt{kid} is only a key-selection hint.
-Acceptance also depends on issuer, audience, algorithm allow-list, key
-type, key use, key status, profile version, token type, time validity,
-revocation state, and local policy. The \texttt{none} algorithm is
-forbidden.
+Manager signing keys MUST NOT be accepted as Agent confirmation keys.
+Agent confirmation keys MUST NOT be accepted as Manager or
+policy-authority signing keys. A deployment MAY explicitly authorize an
+endpoint key for session binding, but that authorization must come from
+the verified grant or from local policy; it must not be inferred from
+the TLS session alone.
 
-\subsubsection{5.1 Identity Grant}\label{identity-grant}
+The JWS protected header \texttt{kid} is only a key-selection hint.
+Acceptance also requires issuer, audience, algorithm allow-list, key
+status, key use, profile version, token type, time validity, and local
+policy checks. The signing-method allow-list MUST NOT include
+\texttt{none}.
 
-An Identity Grant authorizes upper-layer semantics. It is signed by a
-Manager or trusted policy authority and identifies the Agent
-confirmation key, usually through a confirmation-key claim such as
-\texttt{cnf.kid}.
+\subsubsection{8.1 Wallet presentation
+model}\label{81-wallet-presentation-model}
 
-The grant may carry L3 through L6 fields, including service, tenant,
-deployment, workload, Agent, task, delegation, canonical intent or
-capability references, scopes, resources, and authorization details. The
-Agent is not the authority for these values. They are accepted only
-after grant verification and local policy comparison.
-
-The normative token guard names are \texttt{profile\_type} and
-\texttt{profile\_version}. Legacy adapters MAY expose
-\texttt{agtp\_type} and \texttt{agtp\_version} as compatibility aliases,
-but a verifier MUST NOT treat AGTP names as the authority model.
-
-\subsubsection{5.2 Session Binding
-Statement}\label{session-binding-statement}
-
-A Session Binding Statement proves that the holder of the confirmation
-key bound the verified grant to the accepted TLS or
-exported-authenticator session. It contains at least:
+A deployment MAY place the holder-side material in a wallet. In this
+profile, a wallet is a presentation and key-protection component, not a
+new trust root. Common wallet responsibilities are:
 
 \begin{itemize}
 \tightlist
 \item
-  \texttt{profile\_type} and \texttt{profile\_version};
+  store Identity Grants, verifiable credentials, DID references, or
+  reference tokens issued by a Manager or another locally trusted policy
+  authority;
 \item
-  \texttt{aud}, \texttt{jti}, \texttt{iat}, and \texttt{exp};
+  protect the Agent confirmation key or another locally authorized
+  binding key;
 \item
-  \texttt{grant\_hash} over the exact signed grant bytes;
+  receive verifier-provided context, audience, nonce, and
+  TLS/exporter-derived binding inputs from the local profile
+  implementation;
 \item
-  \texttt{leaf\_public\_key\_sha256};
+  sign or present a Session Binding Statement only after those
+  current-session inputs are available;
 \item
-  \texttt{tls\_exporter\_sha256};
-\item
-  \texttt{request\_context\_sha256};
-\item
-  \texttt{nonce};
-\item
-  \texttt{attestation\_binder\_sha256} when accepted
-  attestation-to-channel evidence is present.
+  perform selective disclosure or user/operator consent flows before
+  presenting non-essential D3 through D6 attributes.
 \end{itemize}
 
-For the initial encodings, \texttt{grant\_hash} is computed over the
-exact signed bytes:
+A wallet-created presentation is acceptable only if the verifier can
+still check the same profile invariant: the verified grant, confirmation
+key, Session Binding Statement, accepted TLS/exporter context,
+attestation binding, replay state, and local expected policy all refer
+to the same interaction.
 
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{grant\_hash = SHA{-}256("sbaip.identity{-}grant.jwt.v1" || NUL || exact{-}signed{-}grant{-}bytes)}
-\NormalTok{grant\_hash = SHA{-}256("sbaip.identity{-}grant.cwt.v1" || NUL || exact{-}signed{-}grant{-}bytes)}
-\end{Highlighting}
-\end{Shaded}
+Wallet display metadata, card labels, credential names, DID aliases,
+QR-code labels, user-visible account names, and consent-screen text MUST
+NOT become verifier expected policy. A wallet-signed value is an
+authority statement only when the wallet key is itself configured as a
+Manager or policy-authority key for that issuer, audience, key use, and
+profile version.
 
-A verifier MUST NOT compute \texttt{grant\_hash} by reserializing JSON
-in the acceptance path. Canonical CBOR/COSE is acceptable only when the
-encoding profile fixes the canonical form.
+Pre-signed wallet presentations that do not include the current verifier
+context, current TLS exporter hash, current request-context hash,
+audience, nonce, expiry, and grant hash are not session-bound and MUST
+NOT be accepted as Session Binding Statements.
 
-\subsection{6. Wallet presentation
-model}\label{wallet-presentation-model}
+DID or Verifiable Credential proofs MAY be used as an encoding or source
+for an Identity Grant when local policy trusts the issuer and the proof
+preserves the same audience, freshness, canonical-reference, key-use,
+and revocation rules. They still need a separate current-session Session
+Binding Statement unless the issuer participates in the current
+TLS/exporter binding and the deployment explicitly defines that online
+issuance model.
 
-A wallet can be used as the holder-side presentation component. It can
-store Identity Grants, verifiable credentials, DID references, reference
-tokens, and confirmation-key material. It can also protect the Agent
-binding key and create or present a Session Binding Statement after a
-verifier challenge.
+\subsection{9. Identity Grant}\label{9-identity-grant}
 
-A wallet is not a trust root for this profile. Wallet UI labels, display
-names, card fields, credential nicknames, and peer-supplied metadata are
-not expected policy. A wallet presentation is accepted only if the
-verifier can validate the issuer or Manager authority, holder key,
-session binding, freshness, replay state, and local policy.
+An Identity Grant authorizes the intended upper-layer subject. The
+initial wire profile uses JWT/JWS and OAuth/OIDC-style claim names where
+they fit. Other encodings, including CWT/COSE or a signed manifest, are
+acceptable only if they preserve the same authority, freshness,
+canonicalization, and session-binding rules.
 
-Pre-signed wallet presentations are not session-bound by themselves. A
-presentation that lacks the current \texttt{aud}, \texttt{nonce},
-\texttt{grant\_hash}, \texttt{request\_context\_sha256}, and TLS
-exporter binding MUST NOT be accepted as proof for the current session.
+An Identity Grant contains the deployment-specific equivalent of:
 
-Selective disclosure and reference tokens are useful privacy tools. They
-do not change the acceptance rule: the disclosed or referenced
-attributes still need a trusted issuer, a holder proof, a fresh session
-binding, and local policy comparison.
+\begin{itemize}
+\tightlist
+\item
+  profile token type, for example
+  \texttt{profile\_type=sbaip.identity-grant};
+\item
+  profile version, for example \texttt{profile\_version=1};
+\item
+  issuer, \texttt{iss};
+\item
+  subject, \texttt{sub};
+\item
+  audience, \texttt{aud};
+\item
+  unique grant ID, \texttt{jti} for JWT/JWS or \texttt{cti} for
+  CWT/COSE;
+\item
+  issued-at time, \texttt{iat};
+\item
+  expiration time, \texttt{exp};
+\item
+  Agent confirmation key, \texttt{cnf.kid} in the initial JWT/JWS
+  profile;
+\item
+  optional explicitly authorized endpoint keys;
+\item
+  service, tenant, deployment, or environment values when D3 is
+  required;
+\item
+  workload, process, or Agent identity when D4 is required;
+\item
+  computation, task, thread, or delegation IDs when D5 is required;
+\item
+  canonical intent, capability, or ontology references when those values
+  are decision-sensitive;
+\item
+  scopes, resources, or authorization details when D6 is required;
+\item
+  issuer key ID or key version when needed for key rotation.
+\end{itemize}
 
-\subsection{7. L2 binding construction}\label{l2-binding-construction}
+Repository AGTP JWT/JWS adapters may map \texttt{profile\_type} and
+\nolinkurl{profile_version} to legacy claim names \texttt{agtp\_type}
+and \texttt{agtp\_version} for compatibility. Those names are
+adapter-level aliases, not normative requirements for non-AGTP profiles.
 
-This section fixes the direct-Agent L2 construction. A verifier MUST NOT
-replace these inputs with peer-selected labels, inferred context,
-display names, or reserialized semantic metadata.
+The Agent is not the authority for service, tenant, deployment, task,
+scope, resource, or capability values. Those values are accepted only
+when they appear in a grant verified under a locally trusted Manager or
+policy-authority key and then pass local policy comparison.
+
+\subsection{10. Session Binding
+Statement}\label{10-session-binding-statement}
+
+A Session Binding Statement proves that the holder of the confirmation
+key named in the verified grant bound that exact grant to the accepted
+TLS or exported-authenticator session. It does not authorize identity or
+capability values.
+
+A generic accepted endpoint key is not sufficient unless the verified
+grant or local attestation policy explicitly binds that key to the same
+Agent identity.
+
+A Session Binding Statement contains the deployment-specific equivalent
+of:
+
+\begin{itemize}
+\tightlist
+\item
+  profile token type, for example
+  \texttt{profile\_type=sbaip.session-binding};
+\item
+  profile version, for example \texttt{profile\_version=1};
+\item
+  unique binding statement ID, \texttt{jti};
+\item
+  audience or relying-service ID, \texttt{aud};
+\item
+  issued-at time, \texttt{iat};
+\item
+  expiration time, \texttt{exp};
+\item
+  \texttt{grant\_hash};
+\item
+  \nolinkurl{leaf_public_key_sha256};
+\item
+  \nolinkurl{tls_exporter_sha256};
+\item
+  \nolinkurl{request_context_sha256};
+\item
+  \nolinkurl{attestation_binder_sha256} when accepted
+  attestation-to-channel evidence is present;
+\item
+  one-shot nonce or unique binding value.
+\end{itemize}
+
+Repository AGTP JWT/JWS adapters may map these profile fields to legacy
+claim names \texttt{agtp\_type} and \texttt{agtp\_version} for
+compatibility. Verifiers MUST NOT use an AGTP token name as evidence
+that AGTP supplied the trust model; the trust model is the profile
+checks in this document.
+
+Binding means receiver-verifiable linkage to the accepted session and
+accepted evidence. The statement does not need to embed a TLS session
+identifier when the verifier can deterministically compare endpoint-key,
+exporter or request context, attestation-binder, nonce, and replay
+fields.
+
+The grant hash is computed over an unambiguous byte string. For the
+initial encodings:
+
+\begin{verbatim}
+SHA-256("sbaip.identity-grant.jwt.v1" || NUL || exact-signed-grant-bytes)
+SHA-256("sbaip.identity-grant.cwt.v1" || NUL || exact-signed-grant-bytes)
+\end{verbatim}
+
+For JSON-based formats, the verifier SHOULD hash the exact signed bytes.
+It MUST NOT compute \texttt{grant\_hash} by re-serializing JSON in the
+acceptance path. Canonical CBOR/COSE is acceptable when the encoding
+profile defines the canonical form.
+
+Legacy AGTP adapters or existing test vectors that already used an
+\texttt{agtp.identity-grant.*} domain separator MAY keep that separator
+inside the AGTP adapter namespace. Verifiers MUST NOT accept
+\texttt{agtp.*} and \texttt{sbaip.*} grant-hash namespaces
+interchangeably.
+
+When accepted attestation evidence includes an attestation-to-channel
+binder, \nolinkurl{attestation_binder_sha256} is REQUIRED in the Session
+Binding Statement and must match the accepted binder. This core profile
+does not standardize one attestation-to-channel binder format. A
+concrete binding profile or deployment appraisal profile must define the
+evidence format, challenge or nonce semantics, TLS exporter or
+exported-authenticator inputs, canonical bytes, and freshness rules used
+to derive the accepted binder. When no such binder exists in the
+accepted session, the field is absent unless deployment policy requires
+it.
+
+\subsection{11. D2 Binding
+Construction}\label{11-d2-binding-construction}
+
+This section fixes the reference D2 binding construction for
+Direct-Agent v1. For the supported production construction see Section
+11.2. A verifier MUST NOT replace these inputs with peer-selected
+labels, inferred context, display names, or reserialized semantic
+metadata.
+
+\begin{quote}
+Related references: RFC 8446 for TLS 1.3 exporter behavior, RFC 9261 for
+exported authenticators, RFC 9266 for \texttt{tls-exporter} channel
+binding, RFC 9334 for RATS roles, and RFC 8725 for JWT BCP.
+\end{quote}
 
 Inputs:
 
 \begin{itemize}
 \tightlist
 \item
-  \texttt{tls\_connection}: the accepted TLS 1.3 connection;
+  \nolinkurl{tls_connection}: the accepted TLS 1.3 connection after the
+  handshake has completed;
 \item
-  \texttt{exporter\_label}: ASCII \texttt{Attestation} for the legacy v1
-  construction;
+  \nolinkurl{exporter_label}: the ASCII string \texttt{Attestation} for
+  this legacy direct-Agent v1 construction;
 \item
-  \texttt{leaf\_spki}: DER SubjectPublicKeyInfo of the accepted leaf
-  certificate or exported-authenticator certificate;
+  \texttt{context}: the exact Exported Authenticator
+  \nolinkurl{certificate_request_context} bytes chosen by the verifier
+  or by local application state;
 \item
-  \texttt{H}: the TLS 1.3 authenticator hash for the negotiated cipher
-  suite;
+  \texttt{leaf\_spki}: the DER-encoded SubjectPublicKeyInfo of the
+  accepted leaf certificate or exported-authenticator certificate;
 \item
-  \texttt{role}, \texttt{protocol\_id}, \texttt{aud},
-  \texttt{grant\_hash}, \texttt{task\_context}, and
-  \texttt{verifier\_nonce\_or\_attempt\_id} from verifier-local state.
+  \texttt{H}: the TLS 1.3 authenticator hash associated with the
+  negotiated cipher suite;
+\item
+  \texttt{role}: the verifier-local role or direction for this
+  authentication instance, for example \nolinkurl{client-to-agent};
+\item
+  \texttt{protocol\_id}: the upper protocol profile, for example
+  \nolinkurl{sbaip-jwt-jws-v1};
+\item
+  \texttt{aud}: the relying-party audience;
+\item
+  \texttt{grant\_hash}: the domain-separated hash of the exact verified
+  Identity Grant;
+\item
+  \texttt{task\_context}: verifier-local task, thread, delegation,
+  route, capability, method, path, tenant, or resource values that
+  affect local policy.
 \end{itemize}
 
-New profiles SHOULD use a namespaced exporter label. The v1 label
-remains fixed for compatibility. A peer-selected exporter label is never
-accepted.
+The accepted \texttt{context} bytes are canonical application context
+bytes. For the reference JWT/JWS and CWT/COSE construction they are
+constructed by the verifier, or by verifier-trusted local application
+state, before acceptance:
 
-The context bytes are fixed by \texttt{sbaip\_context\_v1}:
+\begin{verbatim}
+context = sbaip_context_v1(
+  role,
+  protocol_id,
+  aud,
+  grant_hash,
+  canonical_task_context,
+  verifier_nonce_or_attempt_id
+)
+\end{verbatim}
 
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{field(name, value) = u16be(len(name)) || name || u32be(len(value)) || value}
+\nolinkurl{canonical_task_context} is an ordered, length-delimited list
+of verifier-local name/value pairs that affect local policy. Common
+names include \texttt{method}, \texttt{path}, \texttt{tenant},
+\texttt{resource}, \texttt{task\_id}, \texttt{delegation\_id},
+\nolinkurl{capability_ref}, and \texttt{route\_id}. Names are ASCII
+profile identifiers. Values are already-canonical UTF-8 strings or fixed
+binary values. Optional absent fields are omitted; required empty fields
+fail closed. Peer-provided aliases, display names, natural language, or
+receiver-repaired values MUST NOT be used to build this context.
 
-\NormalTok{context = "SBAIP{-}CONTEXT{-}v1" || NUL ||}
-\NormalTok{          field("role", role) ||}
-\NormalTok{          field("protocol\_id", protocol\_id) ||}
-\NormalTok{          field("aud", aud) ||}
-\NormalTok{          field("grant\_hash", raw\_32\_byte\_grant\_hash) ||}
-\NormalTok{          field("task\_context", task\_context) ||}
-\NormalTok{          field("verifier\_nonce\_or\_attempt\_id", verifier\_nonce\_or\_attempt\_id)}
-\end{Highlighting}
-\end{Shaded}
+The \nolinkurl{sbaip_context_v1} encoding is:
 
-\texttt{role}, \texttt{protocol\_id}, \texttt{aud}, and
-\texttt{task\_context} are UTF-8 bytes after verifier-local
-canonicalization. \texttt{grant\_hash} is the raw 32-byte digest, not a
-hex string. \texttt{task\_context} is itself a length-delimited
-canonical byte string when it contains multiple fields.
+\begin{verbatim}
+context = "sbaip-l2-context-v1" || NUL ||
+          field("role", role) ||
+          field("protocol_id", protocol_id) ||
+          field("aud", aud) ||
+          field("grant_hash", grant_hash) ||
+          field("task_context", canonical_task_context) ||
+          field("verifier_nonce_or_attempt_id", verifier_nonce_or_attempt_id)
+
+field(name, value) = uint16_be(len(name)) || name ||
+                     uint32_be(len(value)) || value
+\end{verbatim}
+
+The literal \nolinkurl{sbaip-l2-context-v1} is retained as a
+compatibility domain separator for the D2 context encoding. Changing it
+would change the bound bytes.
+
+\texttt{grant\_hash} is the raw hash bytes, not its hexadecimal display
+form, inside the context encoding. \nolinkurl{canonical_task_context}
+uses the same \texttt{field(name,\ value)} encoding for each
+task-context pair, sorted by bytewise name order unless local policy
+fixes another deterministic order before deployment. A profile that uses
+a different context encoding or exporter label MUST use a different
+\texttt{protocol\_id}, token type, or profile version.
 
 Construction:
 
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{EKM = TLS{-}Exporter(tls\_connection,}
-\NormalTok{                   label = "Attestation",}
-\NormalTok{                   context = context,}
-\NormalTok{                   length = 32)}
+\begin{verbatim}
+EKM = TLS-Exporter(tls_connection,
+                   label = "Attestation",
+                   context = context,
+                   length = 32)
 
-\NormalTok{leaf\_public\_key\_sha256     = SHA{-}256(leaf\_spki)}
-\NormalTok{tls\_exporter\_sha256        = SHA{-}256(EKM)}
-\NormalTok{request\_context\_sha256     = SHA{-}256(context)}
-\NormalTok{attestation\_binding        = H(leaf\_spki || EKM)}
-\NormalTok{attestation\_binder\_sha256  = SHA{-}256(attestation\_binding)}
-\end{Highlighting}
-\end{Shaded}
+leaf_public_key_sha256     = SHA-256(leaf_spki)
+tls_exporter_sha256        = SHA-256(EKM)
+request_context_sha256    = SHA-256(context)
 
-The Session Binding Statement carries the SHA-256 values, normally
-serialized as lowercase hexadecimal without a \texttt{sha256:} prefix in
-the current Go adapters.
+attestation_binding        = H(leaf_spki || EKM)
+attestation_binder_sha256 = SHA-256(attestation_binding)
+\end{verbatim}
 
-\texttt{leaf\_public\_key\_sha256} confirms the endpoint key, but it is
-not session unique. The primary session binding is the TLS exporter
-under the accepted context, plus the grant hash, audience, nonce,
-attestation binder when present, and replay state.
+\nolinkurl{tls_exporter_sha256} is a mandatory Session Binding Statement
+field in the direct-Agent profile. It binds the statement to the current
+TLS exporter secret without exposing the exporter value itself.
+\nolinkurl{request_context_sha256} is also mandatory and binds the
+statement to role, protocol, audience, grant, task, delegation,
+capability, tenant, and freshness context.
 
-Attestation evidence or attestation results must be appraised against
-the same \texttt{attestation\_binding}. For evidence formats that expose
-report data or nonce, the lower layer derives:
+\nolinkurl{attestation_binder_sha256} is the Session Binding
+Statement\textquotesingle s compact reference to the accepted
+attestation-channel binding. It ties together four facts that the
+verifier has already accepted or will check before acceptance:
 
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{report\_data = SHA{-}512(attestation\_binding)}
-\NormalTok{nonce       = SHA{-}256(EKM)}
-\end{Highlighting}
-\end{Shaded}
+\begin{itemize}
+\tightlist
+\item
+  the accepted endpoint key, through \texttt{leaf\_spki};
+\item
+  the current TLS exporter value, through \texttt{EKM};
+\item
+  the verifier-accepted request context, through the exporter
+  \texttt{context} and the separately compared
+  \nolinkurl{request_context_sha256};
+\item
+  fresh attestation evidence or fresh verifier results, only when those
+  evidence/results carry or verifiably reference the same
+  \nolinkurl{attestation_binding}, \texttt{report\_data},
+  \texttt{nonce}, or challenge identifier.
+\end{itemize}
 
-A verifier compares \texttt{tls\_exporter\_sha256} and
-\texttt{request\_context\_sha256} with its own accepted values. Missing
-or mismatched mandatory fields fail closed.
+The field is not a standalone freshness proof. A verifier MUST reject it
+if the corresponding evidence or attestation results are stale, missing,
+untrusted, or not bound to the same exporter value and request context.
 
-\subsection{8. Verification and policy
-model}\label{verification-and-policy-model}
+\nolinkurl{leaf_public_key_sha256} is endpoint-key confirmation. It is
+useful for checking which TLS or exported-authenticator key was
+accepted, but it is not a session-unique value and MUST NOT be used by
+itself as replay protection or as proof that a Session Binding Statement
+belongs to this authentication instance. The primary session binding is
+the TLS exporter output under the verifier\textquotesingle s accepted
+\texttt{context}, plus the grant hash, audience, one-shot nonce, and
+replay state.
 
-Acceptance has two phases.
+The current Go implementation serializes
+\nolinkurl{leaf_public_key_sha256}, \nolinkurl{tls_exporter_sha256},
+\nolinkurl{request_context_sha256}, and
+\nolinkurl{attestation_binder_sha256} as lowercase hexadecimal SHA-256
+values without a \texttt{sha256:} prefix.
 
-\textbf{Authentication phase}:
+The attestation evidence or attestation results MUST be appraised
+against the same \nolinkurl{attestation_binding}. For evidence formats
+that expose a report-data or nonce field, this
+repository\textquotesingle s lower layer derives:
+
+\begin{verbatim}
+report_data = SHA-512(attestation_binding)
+nonce       = SHA-256(EKM)
+\end{verbatim}
+
+The exporter label is verifier policy. A verifier MUST NOT accept a
+peer-selected exporter label. Unsupported labels fail closed. The exact
+label \texttt{Attestation} is retained for compatibility with this
+repository\textquotesingle s existing D2 construction; new incompatible
+profiles SHOULD use a profile-namespaced exporter label and a new
+profile version rather than silently changing this one.
+
+The verifier MUST compare \nolinkurl{tls_exporter_sha256} and
+\nolinkurl{request_context_sha256} to locally computed hashes of the EKM
+and the selected request bytes, respectively. The reference construction
+hashes the full context. Section 11.2 hashes the canonical action. The
+verifier MUST NOT infer either value from peer-provided metadata.
+
+RFC 9266 \texttt{tls-exporter} channel binding identifies the TLS
+connection. That is not enough when multiple authentication instances,
+tasks, Agents, capabilities, HTTP/2 streams, or pooled requests share
+one TLS connection. This profile therefore requires application-specific
+context binding in addition to the TLS connection binding.
+
+Reuse rules:
+
+\begin{itemize}
+\tightlist
+\item
+  a Session Binding Statement MUST NOT be replayed across different
+  \texttt{context} values, tasks, delegations, capabilities, or
+  relying-service audiences;
+\item
+  the replay reservation MUST use the selected key in Section 16;
+\item
+  HTTP/2 multiplexing and connection pooling MUST use distinct accepted
+  \texttt{context} values and one-shot nonces for distinct
+  authentication instances;
+\item
+  TLS resumption creates a new accepted TLS connection and MUST NOT
+  reuse a prior Session Binding Statement or attestation binder as
+  acceptance evidence;
+\item
+  0-RTT data MUST NOT be accepted as profile-authenticated identity
+  before the post-handshake binder and Session Binding Statement are
+  verified;
+\item
+  QUIC/TLS 1.3 is not automatically equivalent to this direct TLS
+  profile; a QUIC profile MUST define its exporter API, context bytes,
+  endpoint-key binding, replay rules, and gateway behavior explicitly;
+\item
+  gateway-terminated deployments bind the client-to-gateway TLS endpoint
+  with this construction, but that does not prove the final Agent
+  process. A gateway-routed deployment needs the separate Gateway Route
+  Assertion profile.
+\end{itemize}
+
+Negative D2 cases:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Case
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Required result
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Same grant, different TLS exporter & Reject:
+\nolinkurl{tls_exporter_sha256} mismatch. \\
+Same TLS connection, different task context & Reject:
+\nolinkurl{request_context_sha256} mismatch. \\
+Same endpoint key, different TLS session & Reject unless the exporter
+hash, context hash, nonce, replay state, and attestation binder all
+match the accepted instance. \\
+Peer-selected exporter label & Reject: exporter label is verifier
+policy. \\
+Missing \nolinkurl{tls_exporter_sha256} & Reject in direct-Agent JWT/CWT
+acceptance. \\
+Missing \nolinkurl{request_context_sha256} & Reject. \\
+Missing \nolinkurl{attestation_binder_sha256} when accepted attestation
+binding exists & Reject. \\
+Reused nonce with same grant, audience, exporter hash, and context hash
+& Reject by replay state. \\
+TLS resumption or 0-RTT using an old statement & Reject before
+profile-authenticated identity is accepted. \\
+\end{longtable}
+
+Test vectors for this profile MUST include at least one positive vector
+and the negative cases above. A positive vector records the exact signed
+grant bytes, \texttt{grant\_hash}, accepted \texttt{context} bytes,
+\nolinkurl{tls_exporter_sha256}, \nolinkurl{request_context_sha256},
+\nolinkurl{leaf_public_key_sha256}, nonce, and, when attestation is
+present, \nolinkurl{attestation_binder_sha256}.
+
+\subsubsection{11.1 Attestation freshness
+minimum}\label{111-attestation-freshness-minimum}
+
+This profile uses the RATS roles as follows: the Attester is the
+platform or Agent endpoint that produces evidence; the Verifier
+appraises evidence or attestation results against the accepted channel
+binding; the Relying Party accepts identity only after verifier output
+and local policy both succeed.
+
+Hardware evidence can describe a correct measurement and still be too
+old for the current session. For that reason, freshness is not satisfied
+by measurement matching alone.
+
+Minimum requirements:
+
+\begin{itemize}
+\tightlist
+\item
+  the verifier or relying party MUST generate a fresh per-attempt
+  challenge before accepting evidence or attestation results;
+\item
+  the challenge MUST be bound to the accepted TLS exporter value and
+  canonical application context from Section 11;
+\item
+  the signed or measured attestation evidence MUST carry the derived
+  \texttt{report\_data} or \texttt{nonce} value from Section 11, or an
+  equivalent verifier-defined value with the same channel and context
+  binding;
+\item
+  attestation results MUST be signed by a trusted verifier and MUST
+  include or verifiably reference the same
+  \nolinkurl{attestation_binding}, \texttt{report\_data},
+  \texttt{nonce}, or challenge identifier;
+\item
+  evidence or results from an older handshake, task, context, challenge,
+  or binding attempt MUST NOT be reused as acceptance evidence;
+\item
+  evidence, attestation results, Session Binding Statement
+  \texttt{iat}/\texttt{exp}, replay TTL, and maximum clock skew MUST be
+  explicit verifier policy; a missing policy value fails closed;
+\item
+  if an evidence format has no trusted timestamp, it is acceptable only
+  for the current challenge and current authentication attempt;
+\item
+  stale, unknown, or expired attestation collateral and TCB appraisal
+  data fail closed.
+\end{itemize}
+
+Replay state SHOULD track the evidence nonce, attestation-result
+identifier, or verifier challenge when the format exposes one. A renewed
+result MUST NOT reopen the primary replay reservation in Section 16.
+
+The implementation API passes the computed \nolinkurl{EvidenceBinding}
+to both evidence and attestation-result verifiers. A verifier that
+accepts results without checking this binding is outside the production
+profile.
+
+\subsubsection{11.2 Supported Direct-Agent v1 production
+binding}\label{112-supported-direct-agent-v1-production-binding}
+
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/production-deployment-profile.md}{production
+profile} fixes the local protocol identifier to
+\nolinkurl{asb.direct-agent.production.v1}. It uses the existing v1
+grant and proof types. The verifier MUST select the exact canonical
+action bytes and issue the nonce. The application defines the action
+serialization. The two NULs below are single zero bytes, with no
+trailing delimiter.
+
+\begin{verbatim}
+context = "asb.direct-agent.production.v1" || NUL || nonce || NUL ||
+          canonical_action
+EKM = TLS-Exporter(tls_connection, "Attestation", context, 32)
+request_context_sha256 = SHA-256(canonical_action)
+\end{verbatim}
+
+The endpoint-key hash, exporter hash and, when selected, attestation
+binder use the formulas in Section 11 with this EKM. The signed proof
+binds the grant hash, audience and nonce separately. The verifier MUST
+compare them to its verified grant and local expectations. The attested
+composition requires the binder. Software-only requires its absence in
+both expected and signed values. A verifier MUST NOT try another
+construction after a mismatch.
+
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/interop/direct-v1/README.md}{v1
+vectors} cover both encodings. The historical
+\nolinkurl{hwtls-l2-context-v1} fixture exercises legacy hash
+comparisons only. It is not a reference encoding or a selectable
+fallback.
+
+\subsection{12. Verification model}\label{12-verification-model}
+
+The verifier performs a single acceptance transaction. The final
+accepted assertion is built only from verified material.
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
@@ -540,79 +1195,319 @@ Acceptance has two phases.
   Verify the Identity Grant under a trusted Manager or policy-authority
   key.
 \item
-  Check issuer, audience, profile guard, algorithm, key status,
-  \texttt{iat}, \texttt{exp}, grant ID, and required authorization
-  fields.
+  Check grant issuer, audience, profile version, token type, algorithm,
+  key status, expiration, issued-at time, grant ID, and required scope
+  or resource fields. If optional \texttt{nbf} or equivalent not-before
+  metadata is present, check it under the same clock-skew policy.
 \item
-  Verify the Session Binding Statement under the Agent confirmation key
-  or an explicitly authorized endpoint key.
+  Verify the Session Binding Statement signature.
 \item
-  Check \texttt{grant\_hash}, \texttt{aud}, endpoint-key hash, TLS
-  exporter hash, request context hash, attestation binder, nonce, and
-  replay state.
+  Check that the statement signer is the grant confirmation key or
+  another endpoint key explicitly authorized by the verified grant or
+  local policy.
 \item
-  Build an internal observed assertion only from verified material.
+  Verify that \texttt{grant\_hash} matches the exact verified Identity
+  Grant bytes.
+\item
+  Verify that the statement audience matches the relying service or
+  client.
+\item
+  Reject arbitrary accepted endpoint keys that are not explicitly bound
+  to the same Agent identity by the verified grant or local attestation
+  policy.
+\item
+  Derive the expected endpoint-key hash, TLS exporter hash,
+  request-context hash, and attestation-binder hash from the accepted
+  session and local context.
+\item
+  Compare the statement binding fields with those expected
+  session-binding values. Missing required fields, hexadecimal decoding
+  errors, or non-canonical encodings fail closed.
+\item
+  Construct the internal assertion only from the verified grant, the
+  verified binding statement, accepted attestation results, and
+  verifier-local state.
+\item
+  Set the assertion expiration to the earliest relevant expiry,
+  including the Identity Grant, Session Binding Statement, accepted
+  attestation result or collateral, and any local policy TTL.
+\item
+  Compare the assertion with local expected policy for every required
+  dimension.
+\item
+  Atomically commit the replay key before returning a successful
+  acceptance decision. If the replay insert fails because the key
+  already exists, or if the replay store is unavailable in required
+  mode, reject the attempt.
+\item
+  In the production composition, recheck the role-specific trust
+  sources, applicable appraisal and freshness after confirmation. Return
+  an identity only if those checks still succeed. Apply Section 17 on
+  failure.
 \end{enumerate}
 
-\textbf{Policy phase}:
+\nolinkurl{identitypolicy.ValidateAssertion} remains a comparator and
+binding freshness checker. It does not parse wire tokens, verify
+signatures, select keys, rotate keys, check revocation, or own replay
+storage. Those checks belong to the component that authenticates
+external identity material before it returns an observed assertion.
 
-\begin{enumerate}
-\def\labelenumi{\arabic{enumi}.}
-\tightlist
-\item
-  Load verifier-local expected values for required layers.
-\item
-  Reject missing, ambiguous, non-canonical, or peer-supplied expected
-  values.
-\item
-  Compare each observed L3 through L6 value with local expected policy.
-\item
-  Enforce L6 set semantics. The default is exact set equality.
-  \texttt{contains\_all} is allowed only when local policy explicitly
-  permits surplus observed values for that endpoint, task, Agent, and
-  resource.
-\end{enumerate}
+\subsection{13. Policy model}\label{13-policy-model}
 
-Neither an Identity Grant alone nor a Session Binding Statement alone is
-enough. Sender-constraining proves possession and freshness; it does not
-authorize surplus scopes, resources, capabilities, or authorization
-details.
-
-\subsection{9. Canonical policy values}\label{canonical-policy-values}
-
-Decision-sensitive semantic values must be canonical before acceptance.
-Examples include:
+Expected values and observed values stay separate.
 
 \begin{itemize}
 \tightlist
 \item
-  \texttt{ontology\_id} for the vocabulary or policy namespace;
+  Expected values come from local policy, operator configuration, a
+  trusted registry, a Manager, computation state, or a policy engine.
 \item
-  \texttt{intent\_ref} for the intended task or action family;
+  Observed values come from a session-bound assertion built from
+  authenticated grants, Session Binding Statements, attestation
+  evidence, CoRIM metadata, EAT claims, agent manifests, authenticated
+  request metadata, or authorization tokens.
 \item
-  \texttt{capability\_ref} for a resource-action class.
+  Verification compares observed values against expected values.
+\item
+  Required dimensions fail closed when an expected value is missing,
+  ambiguous, or only peer supplied.
 \end{itemize}
 
-Receivers MUST NOT repair peer-provided aliases, display labels, natural
-language phrases, case variants, URI variants, or model interpretations
-during the final acceptance path. Alias resolution belongs to the
-Manager, trusted registry, or local policy engine before issuance or
-comparison.
+A minimal policy object can be shaped as follows:
 
-An alias is acceptable only when it resolves to exactly one canonical
-reference under a pinned registry namespace and version. Missing,
-ambiguous, deprecated, or unsupported registry data fails closed.
+\begin{verbatim}
+identity_policy:
+  mode: "disabled"        # disabled | required
+  set_mode: "exact"       # exact | contains_all
 
-\subsection{10. Production requirements}\label{production-requirements}
+  require:
+    l3: false
+    l4: false
+    l5: false
+    l6: false
 
-Production identity policy has two modes: \texttt{disabled} and
-\texttt{required}. In required mode, any missing, expired, replayed,
-unsupported, revoked, non-canonical, or session-inconsistent input is an
-authentication failure.
+  expected:
+    service: ""
+    tenant: ""
+    deployment: ""
+    environment: ""
+    workload: ""
+    agent: ""
+    agent_public_key: ""
+    computation_id: ""
+    task_id: ""
+    thread_id: ""
+    delegation_id: ""
+    intent_ref: ""
+    capability_ref: ""
+    ontology_id: ""
+    scopes: []
+    resources: []
+    authorization_details: []
+\end{verbatim}
+
+The current Go API keeps the \texttt{l3} through \texttt{l6}
+configuration keys and exported \texttt{LayerL3} through
+\texttt{LayerL6} constant names for compatibility. In profile text,
+these correspond to D3 through D6 dimensions.
+
+After external identity material has been authenticated, the verifier
+can build an internal assertion:
+
+\begin{verbatim}
+identity_assertion:
+  issuer: "manager-or-policy-engine"
+
+  values:
+    service: "payment-agent"
+    tenant: "tenant-a"
+    deployment: "prod"
+    environment: "asia-northeast1"
+    workload: "settlement-worker"
+    agent: "agent-a"
+    agent_public_key: "sha256:..."
+    computation_id: "cmp-..."
+    task_id: "task-..."
+    thread_id: "thread-..."
+    delegation_id: "delegation-..."
+    intent_ref: "intent:monthly-settlement"
+    capability_ref: "capability:orders-read"
+    ontology_id: "ontology:payments:v1"
+    scopes:
+      - "orders:read"
+    resources:
+      - "orders"
+    authorization_details:
+      - "purpose:monthly-settlement"
+
+  binding:
+    leaf_public_key_sha256: "..."
+    tls_exporter_sha256: "..."
+    request_context_sha256: "..."
+    attestation_binder_sha256: "..."
+    nonce: "..."
+    issued_at: "..."
+    expires_at: "..."
+\end{verbatim}
+
+This assertion is not a wire format. It is a local representation used
+after the caller has authenticated external identity material.
+\nolinkurl{Assertion.Issuer} is informational unless the
+observed-identity implementation has already verified the corresponding
+issuer and trust anchor.
+
+\subsection{14. D3 through D6 policy
+fields}\label{14-d3-through-d6-policy-fields}
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2200}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Dimension
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Required question
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Common expected values
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+D3 & Is this the intended service, tenant, deployment, or environment? &
+service, tenant, deployment, environment, region, CoRIM or EAT
+deployment claims \\
+D4 & Is this the intended workload, process, or Agent? & workload ID,
+Agent ID, process or binary hash, config or policy hash, Agent public
+key, routing target \\
+D5 & Is this the intended task, thread, context, or delegation? &
+computation ID, task ID, thread ID, request context, delegation ID,
+callback binding, one-shot task state \\
+D6 & Is the action authorized for this peer and context? & scope,
+resource, authorization details, capability token, policy decision, user
+consent, tool policy \\
+\end{longtable}
+
+OIDC and OAuth-style names are useful analogies:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Dimension
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+OAuth/OIDC-style analogue
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+D3 & issuer, audience, tenant, hosted domain, deployment claim,
+environment claim \\
+D4 & subject, client ID, workload identity, actor claim, confirmation
+key \\
+D5 & nonce, state, transaction ID, request object, delegation token \\
+D6 & scope, resource indicator, authorization details, policy decision,
+consent \\
+\end{longtable}
+
+These analogies are not normative requirements. A deployment can source
+the same expected values from configuration, a registry, CoRIM metadata,
+an EAT claim, an agent manifest, or an application policy engine.
+
+\subsection{15. Canonical semantic
+references}\label{15-canonical-semantic-references}
+
+Some D5 and D6 inputs are semantic references rather than raw labels:
+
+\begin{itemize}
+\tightlist
+\item
+  \texttt{ontologyId}: stable identifier for the vocabulary or policy
+  namespace;
+\item
+  \texttt{intentRef}: stable identifier for the intended task, intent,
+  or action family;
+\item
+  \texttt{capabilityRef}: stable identifier for an authorization
+  capability or resource-action class.
+\end{itemize}
+
+These values are profile reference identifiers. They are not
+natural-language prompts, display names, or peer-selected aliases.
+
+Decision-sensitive semantic values MUST be canonical before they appear
+in an Identity Grant, Session Binding Statement, local expected policy,
+or authorization decision. The relying client, Manager, or local policy
+authority resolves aliases before issuance or local policy comparison.
+
+Receivers MUST validate canonical identifiers deterministically against
+receiver-side policy, task state, trusted registry data, signed profile
+data, or the underlying interaction/security protocol.
+
+Profiles that use \texttt{ontologyId}, \texttt{intentRef},
+\texttt{capabilityRef}, or equivalent semantic references MUST define
+the registry namespace and registry version that give those identifiers
+their meaning. The registry version may be carried directly in the
+identifier, in \texttt{ontologyId}, in the Identity Grant, or in
+verifier-local policy. It MUST be unambiguous before the final
+acceptance comparison.
+
+An identifier from one registry or registry version MUST NOT be treated
+as equivalent to the same string from another registry or version unless
+a trusted registry migration rule explicitly defines that equivalence.
+Registry lookup, version pinning, migration rules, and deprecation
+status are verifier policy and MUST fail closed when unavailable or
+unsupported.
+
+Receivers MUST NOT normalize peer-provided decision-sensitive values
+during the final acceptance path. They MUST NOT turn a peer-provided
+alias, display label, natural-language phrase, case variant, URI
+variant, or model interpretation into an accepted canonical identifier.
+
+Alias handling is part of local policy:
+
+\begin{itemize}
+\tightlist
+\item
+  an alias resolves to exactly one normalized reference at the relevant
+  registry or policy version;
+\item
+  a missing alias, unsupported registry version, or ambiguous alias
+  fails closed;
+\item
+  case folding, Unicode normalization, URI normalization, or prefix
+  expansion is allowed only when the referenced identifier scheme
+  defines it;
+\item
+  otherwise, normalized references are compared as exact strings;
+\item
+  set-like fields, such as scopes, resources, and authorization details,
+  use the configured set mode after normalization.
+\end{itemize}
+
+Free-form natural-language intent, context, or capability text MAY be
+carried as descriptive metadata. It MUST NOT be decision-authoritative
+profile data.
+
+\subsection{16. Production profile}\label{16-production-profile}
+
+Production identity policy has two modes: disabled or required.
+
+In disabled mode, the transport does not enforce D3 through D6 identity
+policy. D0 through D2 lower-layer checks still apply according to the
+configured TLS and attestation profile.
+
+In required mode, the client fails closed when any required policy input
+is missing, untrusted, expired, replayed, non-canonical, unsupported,
+revoked, or inconsistent with the accepted TLS session. Peer-provided
+metadata is never used as expected policy.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Area
@@ -623,37 +1518,53 @@ Required-mode behavior
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-Manager trust & Verification keys are configured or loaded fail-closed
-by issuer, audience, algorithm, key type, key use, key status, and
-public-key thumbprint. \\
-Algorithm safety & \texttt{alg} must match local key policy.
-\texttt{none} and algorithm confusion are hard failures. \\
-Parser safety & Reject duplicate claims, unexpected \texttt{crit},
-unsupported \texttt{typ}/\texttt{cty}, malformed base64url, unsupported
-nesting, and token-type confusion. \\
-Audience safety & Multi-audience grants are rejected unless local policy
-explicitly allows the exact audience set and authority boundary. \\
-Key separation & Manager signing, Agent confirmation, and endpoint keys
-are separate key-use namespaces. \\
-Grant lifetime & Grants carry \texttt{iat}, \texttt{exp}, and unique
-\texttt{jti} or \texttt{cti}. \\
-Binding signer & The statement signer is the grant confirmation key or
-another key explicitly authorized by the grant or local policy. \\
-Binding fields & Endpoint-key hash, TLS exporter hash, request-context
-hash, nonce, and attestation-binder hash when present are checked
-against accepted session facts. \\
-Replay & Public one-shot acceptance requires atomic insert-with-expiry
-over the replay key before returning acceptance. Store unavailability
-fails closed. \\
-Local policy & Required L3 through L6 values are compared against
-verifier-local expected policy. \\
+Manager trust & Manager or policy-authority verification keys are
+configured locally by issuer, audience, \texttt{kid}, algorithm, key
+type, key use, key status, and public-key thumbprint, or loaded through
+an equivalent fail-closed key source. \\
+Algorithm safety & The token \texttt{alg} must match local key policy.
+\texttt{none} is forbidden. Algorithm confusion is a hard failure. \\
+JWT/JWS parsing safety & JWT/JWS verifiers reject duplicate
+decision-sensitive claim names, malformed base64url, unsupported
+\texttt{crit} headers, unprotected verification-affecting headers,
+unexpected token nesting, and token-type confusion. \\
+Audience handling & A token audience must match verifier-local expected
+audience exactly. Multi-audience grants are accepted only when local
+policy explicitly allows them for the same authority boundary. \\
+Key separation & Manager signing keys and Agent confirmation keys are
+separate trust domains and MUST NOT be accepted interchangeably. \\
+Grant lifetime & Identity Grants are short-lived and carry \texttt{iat},
+\texttt{exp}, and a unique \texttt{jti} or \texttt{cti}. \\
+Grant revocation & Deployments that require early invalidation reject
+revoked grant IDs and disabled Manager-key IDs before expiration. \\
+Unknown keys & Unknown, disabled, retired, stale, wrong-use, or
+mismatched key IDs fail closed. \\
+Session-binding signer & Session Binding Statements are signed by the
+confirmation key named in the verified grant, or by another key
+explicitly authorized by that grant or local policy. \\
+Session-binding fields & Session Binding Statements carry accepted
+endpoint-key hash, TLS exporter hash, request-context hash, one-shot
+nonce, and attestation-binder hash when attestation binding is
+present. \\
+Replay & JWT/CWT identity acceptance requires replay protection for
+binding nonces or one-shot IDs. A missing replay cache is a hard failure
+for one-shot acceptance APIs. Multi-instance production deployments use
+shared atomic insert-with-expiry semantics, such as
+\texttt{SET\ NX\ EX}, and the successful insert happens before
+acceptance is returned. \\
+Local policy & Required D3 through D6 values are compared against local
+expected policy. Missing expected values fail closed. D6 set-valued
+authorization fields default to exact set matching. \\
+Error handling & Failure to check keys, revocation, session binding,
+replay, canonicalization, or local identity policy is an authentication
+failure, not a warning. \\
 \end{longtable}
 
-The initial mandatory claim set is:
+The initial mandatory JWT/JWS claim set is:
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Token
@@ -664,63 +1575,45 @@ Mandatory claims
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-Identity Grant & \texttt{profile\_type}, \texttt{profile\_version},
+Identity Grant & \texttt{profile\_type}, \nolinkurl{profile_version},
 \texttt{iss}, \texttt{aud}, \texttt{sub}, \texttt{jti}, \texttt{iat},
 \texttt{exp}, \texttt{cnf.kid} \\
 Session Binding Statement & \texttt{profile\_type},
-\texttt{profile\_version}, \texttt{aud}, \texttt{jti}, \texttt{iat},
-\texttt{exp}, \texttt{grant\_hash}, \texttt{leaf\_public\_key\_sha256},
-\texttt{tls\_exporter\_sha256}, \texttt{request\_context\_sha256},
-\texttt{nonce}; also \texttt{attestation\_binder\_sha256} when
+\nolinkurl{profile_version}, \texttt{aud}, \texttt{jti}, \texttt{iat},
+\texttt{exp}, \texttt{grant\_hash}, \nolinkurl{leaf_public_key_sha256},
+\nolinkurl{tls_exporter_sha256}, \nolinkurl{request_context_sha256},
+\texttt{nonce}; also \nolinkurl{attestation_binder_sha256} when
 attestation binding is present \\
 \end{longtable}
 
-Legacy \texttt{agtp\_type} and \texttt{agtp\_version} aliases MAY be
-accepted only by an adapter that explicitly maps them to the profile
-guards above. Mixing legacy and current profile guards in one token is
-rejected unless a compatibility profile defines an exact precedence
-rule.
+Legacy AGTP JWT/JWS adapters may expose \texttt{profile\_type} and
+\nolinkurl{profile_version} as \texttt{agtp\_type} and
+\texttt{agtp\_version}. That compatibility mapping does not make AGTP a
+profile dependency.
 
-CWT/COSE is a compact encoding for the same model. It does not change
-issuer trust, confirmation-key authorization, replay, or local-policy
-requirements.
+When identity is accepted from JWT/JWS material, the Session Binding
+Statement JWT is REQUIRED. The Identity Grant JWT authenticates
+authority and semantics; it does not prove that the authorized Agent key
+is present on the current TLS or exported-authenticator session. The
+verifier accepts identity only after the Session Binding Statement JWT
+is verified, linked to the exact signed Identity Grant JWT, compared
+with the accepted session binding, checked for freshness and replay, and
+compared with local expected policy. The accepted assertion expiry is
+not allowed to outlive the earliest applicable expiry among the grant,
+binding statement, attestation result, collateral appraisal, replay TTL,
+and local policy TTL.
 
-\subsection{11. Freshness, replay, rotation, and
-revocation}\label{freshness-replay-rotation-and-revocation}
+CWT/COSE is a compact binary encoding for the same model. The grant
+issuer must be trusted locally, the confirmation key must be named by
+the verified grant, the COSE \texttt{kid} used for key lookup must be
+protected, and the binding statement must bind the exact grant to the
+accepted session.
 
-The accepted assertion expiry is the earliest applicable expiry among:
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{grant exp,}
-\NormalTok{Session Binding Statement exp,}
-\NormalTok{attestation{-}result exp,}
-\NormalTok{evidence challenge lifetime,}
-\NormalTok{attestation collateral or TCB lifetime,}
-\NormalTok{replay{-}cache TTL,}
-\NormalTok{local policy maximum TTL}
-\end{Highlighting}
-\end{Shaded}
-
-A missing required freshness policy value fails closed. Evidence without
-a trusted timestamp is acceptable only for the current challenge and
-current authentication attempt.
-
-Replay protection is keyed at least over:
-
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{grant\_hash || aud || tls\_exporter\_sha256 || request\_context\_sha256 || nonce}
-\end{Highlighting}
-\end{Shaded}
-
-When available, the key also includes the binding statement ID,
-task-binding value, evidence nonce, verifier challenge, or
-attestation-result identifier.
+Replay mode is explicit:
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.2900}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.7100}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
 Replay mode
@@ -731,287 +1624,928 @@ Valid use
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-\texttt{disabled} & Only when this identity profile is disabled or a
-low-level helper is composing checks without making an acceptance
-decision. \\
+\texttt{disabled} & Only when this identity profile is disabled or when
+a low-level helper is composing validation without making an acceptance
+decision. It is not valid for required-mode identity acceptance. \\
 \texttt{local} & Single-process or test deployments where one in-process
-replay cache covers all acceptances. \\
-\texttt{distributed\_required} & Multi-process or multi-node production
-deployments using atomic insert-with-expiry semantics, such as
-\texttt{SET\ NX\ EX}. \\
+replay cache covers all accepted bindings. \\
+\nolinkurl{distributed_required} & Multi-process or multi-node
+deployments use a shared atomic insert with expiry under the selected
+key below. Store unavailability fails closed. \\
 \end{longtable}
 
-Replay state is committed after signatures, freshness, session binding,
-and local policy have succeeded, but before the acceptance decision is
-returned. If the atomic insert fails because the key already exists, the
-verifier rejects the attempt. This prevents two concurrent acceptances
-of the same one-shot binding.
+The verifier MUST use the replay domain for its selected entry point.
+The v1 keys below join the listed \textbf{text} values in order with a
+single NUL between values. The grant digest here includes the
+\texttt{sha256:} prefix. These are logical keys before any storage
+adapter hashing.
 
-Key lookup and key caches MUST be scoped by the equivalent of:
+\begin{itemize}
+\tightlist
+\item
+  Reference v1 (\nolinkurl{MarkSessionBindingUsed}) uses
+  \texttt{grant\_hash}, \texttt{aud}, \nolinkurl{tls_exporter_sha256},
+  \nolinkurl{request_context_sha256} and \texttt{nonce}. It supplies the
+  signed binding expiry to the cache.
+\item
+  Production v1 uses domain, \texttt{grant\_hash}, \texttt{aud},
+  \nolinkurl{request_context_sha256} and \texttt{nonce}. The domain is
+  \nolinkurl{asb.production.v1} for attested verification or
+  \nolinkurl{asb.production.software-only.v1} for software-only. The
+  exporter is still verified in the proof. The retention deadline is the
+  earlier of grant expiry plus Manager skew and proof expiry plus Agent
+  skew. Renewing an attestation cannot shorten this interval. The Redis
+  adapter rounds a positive remaining TTL up to whole milliseconds.
+\end{itemize}
 
-\begin{Shaded}
-\begin{Highlighting}[]
-\NormalTok{profile\_version || token\_type || issuer || audience ||}
-\NormalTok{key\_use || alg || kty || kid || key\_status || public\_key\_thumbprint}
-\end{Highlighting}
-\end{Shaded}
+These v1 keys enforce one use of the selected tuple. They do not promise
+nonce-only uniqueness across distinct tuples. The experimental V2
+profile reserves an audience and verifier nonce in its own length-framed
+namespace. Its prepared assertion retains that reservation through the
+later of proof and challenge expiry. The assertion lifetime and the
+replay retention deadline serve different purposes.
 
-\texttt{kid} is never a global key name. Unknown, revoked, retired,
-stale, wrong-use, or ambiguous keys fail closed. Deployments that need
-early invalidation must support grant revocation, Manager-key
-revocation, and Agent-binding-key revocation separately.
+The low-level \nolinkurl{identitypolicy.MarkSessionBindingUsed} helper
+accepts a nil cache so callers can validate first and mark replay state
+only after local policy succeeds. Public one-shot acceptance helpers,
+such as \nolinkurl{VerifySessionIdentityJWT},
+\nolinkurl{VerifySessionIdentityJWTEnvelope}, and
+\nolinkurl{VerifySessionIdentityCWT}, require a replay cache.
 
-\subsection{12. Cache, privacy, and
-diagnostics}\label{cache-privacy-and-diagnostics}
+\subsection{17. Freshness, replay, key rotation, and
+revocation}\label{17-freshness-replay-key-rotation-and-revocation}
 
-Response caching and security-state caching are different. Verified
-grants, Session Binding Statements, attestation evidence, authorization
-decisions, and verification results MUST NOT be cached as acceptance
-evidence for a later session or request.
+JWT/JWS and CWT/COSE adapters verify signatures against caller-provided
+key lookup policy. They do not define how Manager keys are rotated, how
+old keys are retired, how grants are revoked before expiration, or where
+replay state is stored. Deployments own those decisions.
 
-The default for profile-sensitive HTTP responses is \texttt{no-store}. A
-shared cache may store a response only when it is invariant across Agent
-ID, principal, tenant, authority scope, policy grant, mTLS identity,
-attestation result, session binding, task state, and other
-verifier-local policy inputs. \texttt{Vary} is not enough when the
-decision depends on non-header security state.
+Deployments using this profile define:
 
-Identity-binding data can create correlation. Deployments SHOULD prefer
-audience-scoped identifiers, short lifetimes, selective disclosure,
-reference tokens, and redacted logs. Short lifetime alone is not a
-privacy control.
+\begin{itemize}
+\tightlist
+\item
+  a trusted issuer namespace for Manager or policy-authority keys;
+\item
+  key identifiers, key-use rules, key-version rules, and key namespace
+  rules;
+\item
+  overlap windows for key rotation;
+\item
+  revocation sources for grants, Manager keys, or Agent binding keys
+  when early invalidation is required;
+\item
+  maximum grant and session-binding lifetimes;
+\item
+  clock-skew tolerance;
+\item
+  replay-cache key shape;
+\item
+  replay-cache retention throughout the acceptance window of the
+  selected tuple, including any applicable clock skew (Section 16).
+\end{itemize}
 
-Diagnostics preserve layer, field, and error class, but they do not echo
-raw peer values. Validators reject invalid UTF-8, C0/C1 controls, CR,
-LF, DEL, and HTML delimiter code points \texttt{\textless{}},
-\texttt{\textgreater{}}, \texttt{\&}, \texttt{"}, and
-\texttt{\textquotesingle{}} in decision-sensitive string fields unless
-the field profile explicitly permits and canonicalizes them. Individual
-values are limited to 1024 bytes and set-like fields to 128 values
-unless a stricter deployment policy applies.
+Revocation has three separate targets:
 
-\subsection{13. Deployment topologies}\label{deployment-topologies}
+\begin{itemize}
+\tightlist
+\item
+  grant revocation rejects a specific Identity Grant by JWT \texttt{jti}
+  or CWT \texttt{cti};
+\item
+  Manager-key revocation rejects grants signed by a disabled issuer key
+  or \texttt{kid};
+\item
+  Agent binding-key revocation rejects Session Binding Statements signed
+  by a compromised or retired confirmation key.
+\end{itemize}
 
-\subsubsection{13.1 Direct-Agent mode}\label{direct-agent-mode}
+Unknown, revoked, stale, wrong-use, or ambiguous keys fail closed. A
+deployment that relies on JWKS or another remote key set must define
+freshness, cache lifetime, pinning or trust anchors, and failure
+behavior for that key source.
 
-In direct-Agent mode, the Agent terminates TLS and signs the Session
-Binding Statement with the confirmation key named by the verified
-Identity Grant, or with an endpoint key explicitly authorized by the
-grant or local policy.
+The JWT or COSE \texttt{kid} value is never a global key name. It is a
+protected-header selection hint inside a verifier-controlled namespace.
+Key lookup and key-cache entries MUST be scoped by the equivalent of:
 
-\subsubsection{13.2 Gateway-routed mode}\label{gateway-routed-mode}
+\begin{verbatim}
+profile_version || token_type || issuer || audience ||
+key_use || alg || kty || kid || key_status || public_key_thumbprint
+\end{verbatim}
 
-Gateway-routed mode is a separate profile. Gateway session binding
-proves the gateway endpoint, not the final Agent process. The relying
-party accepts the final Agent only after a Gateway Route Assertion
-passes local route policy, freshness, replay, and any required
-final-Agent holder-of-key check.
+\texttt{key\_use} distinguishes at least Manager or policy-authority
+signing keys, Agent confirmation keys, and explicitly authorized
+endpoint keys. Two issuers that publish the same \texttt{kid} do not
+identify the same key. A Manager signing key and an Agent confirmation
+key with the same \texttt{kid} do not identify the same key. The
+Identity Grant \texttt{cnf.kid} is a grant-scoped reference to the Agent
+confirmation namespace; it is not a Manager-key lookup and not an
+authority by itself.
+
+Implementations that use callback-style key lookup receive only the bare
+protected-header \texttt{kid} from the token parser. Those callbacks
+MUST apply the same namespace using the verifier\textquotesingle s
+expected issuer, audience, token type, key use, algorithm allow-list,
+key type, key status, and public-key thumbprint. JWKS or registry caches
+MUST NOT be keyed only by \texttt{kid}.
+
+Replay state is committed only after signature validation,
+session-binding comparison, freshness checks, and local policy
+comparison succeed, but before a successful acceptance decision is
+returned. The commit operation MUST be atomic with respect to the replay
+key. For the one-shot acceptance paths:
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3600}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4900}}@{}}
+\toprule\noalign{}
+\begin{minipage}[b]{\linewidth}\raggedright
+Observation
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Identity
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Replay state
+\end{minipage} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Validation fails before insertion & Withhold & No new mark. A separate
+rate limit can apply. \\
+Store reports a duplicate & Withhold & Preserve the existing
+reservation. \\
+Insertion or required replication is unconfirmed, including lost or
+short replies & Withhold & A mark may exist. Never assume rollback or
+remove it on error. \\
+Insertion confirmed, then trust, appraisal or freshness fails & Withhold
+& Keep the mark through its retention deadline. \\
+Insertion confirmed and all required checks pass & Return & Keep the
+mark through its retention deadline. \\
+\end{longtable}
+
+After an uncertain commit, a fresh verifier challenge may be needed. The
+application must reconcile unknown operation outcomes independently. A
+successful authentication does not establish that an external effect
+occurred. Confirmation depends on the selected storage topology. A
+replica acknowledgement alone cannot guarantee retention under an
+arbitrary failover.
+
+\subsection{18. Core cache-safety
+rules}\label{18-core-cache-safety-rules}
+
+Response caching and security-state caching are different things.
+
+Response caching stores endpoint results for reuse. Replay caches store
+one-shot freshness state. Verified Identity Grants, Session Binding
+Statements, attestation evidence, authorization decisions, and prior
+verification results MUST NOT be cached as acceptance evidence for a
+later session or request.
+
+The default for profile-sensitive endpoints is \texttt{no-store}. A
+shared response cache MAY store a response only when the response is
+invariant across Agent ID, principal, tenant, authority scope, policy
+grant, mTLS certificate identity, attestation result, session binding,
+task state, and other verifier-local policy inputs. A \texttt{Vary}
+header over ordinary request headers is not sufficient when the response
+also depends on non-header security state, local policy, attestation
+results, replay state, or token verification results.
+
+Private or partitioned cache hits do not bypass current security checks.
+A verifier still authenticates the current Identity Grant, verifies the
+current Session Binding Statement, checks replay state, and compares
+local policy before using a cached response. Cache hit is a performance
+result, not an authorization result.
+
+The broader RFC 9111 response-cache profile is non-normative for core
+identity binding and is kept in \nolinkurl{docs/http-cache-profile.md}.
+
+\subsection{19. Privacy and correlation
+controls}\label{19-privacy-and-correlation-controls}
+
+Identity-binding data can become a correlation surface. Tenant IDs,
+deployment names, task IDs, capability references, key fingerprints,
+grant IDs, route IDs, and attestation-related identifiers can link
+sessions even when the cryptography is correct.
+
+Deployments SHOULD minimize stable cross-context identifiers. In
+particular:
+
+\begin{itemize}
+\tightlist
+\item
+  partition audiences so a grant or binding issued for one relying
+  service is not useful or linkable at another relying service;
+\item
+  prefer pairwise or audience-scoped Agent, task, grant, and key
+  identifiers when global identifiers are not required for safety;
+\item
+  keep grants and Session Binding Statements short-lived, but do not
+  rely on short lifetime alone as the privacy control;
+\item
+  avoid logging full grants, binding statements, key fingerprints,
+  attestation evidence, task IDs, tenant IDs, and capability references
+  unless needed for security audit;
+\item
+  redact, hash with an audit-only salt, or separately protect
+  correlation fields in logs;
+\item
+  disclose only the D3 through D6 fields needed by the
+  receiver\textquotesingle s local policy;
+\item
+  use selective disclosure or reference tokens when a deployment needs
+  to prove one attribute without revealing unrelated tenant, task,
+  capability, or deployment values.
+\end{itemize}
+
+\subsection{20. Deployment topologies}\label{20-deployment-topologies}
+
+\subsubsection{20.1 Direct-Agent mode}\label{201-direct-agent-mode}
+
+In direct-Agent mode, the Agent terminates the TLS session and performs
+the profile binding checks. The Agent signs the Session Binding
+Statement with the confirmation key named by the verified Identity
+Grant, or with an endpoint key explicitly authorized by the grant or
+local policy.
+
+\subsubsection{20.2 Gateway-routed mode}\label{202-gateway-routed-mode}
+
+Gateway-routed mode is a separate profile from direct-Agent mode.
+Gateway session binding proves the gateway endpoint, not the final Agent
+process. The relying party treats the final Agent as accepted only after
+a Gateway Route Assertion is checked against verifier-local route
+policy, freshness, replay state, and, when required, a final-Agent
+holder-of-key proof.
 
 The Gateway Route Assertion binds at least the gateway identity,
 relying-party audience, grant hash, gateway session-binding hash, route
 ID, tenant or authority partition, policy ID, target Agent,
-request-context hash, nonce, and expiry. Missing, stale, replayed,
+request-context hash, nonce, and expiry. When final-Agent process
+identity is required, the assertion also binds an Agent holder-of-key
+proof hash or target Agent key thumbprint. Missing, stale, replayed,
 wrong-route, wrong-tenant, wrong-policy, wrong-task, or wrong-Agent
 assertions fail closed.
 
-\texttt{pkg/agtp/gatewayroute} is an implementation/reference namespace
-for local route-assertion validation. JWT/JWS and CWT/COSE
-route-assertion adapters may exist under AGTP-named packages, but the
-AGTP name is not normative for this profile.
+The claim map and failure semantics are kept in
+\nolinkurl{docs/gateway-routed-profile.md}. Local route-assertion
+validation lives in \nolinkurl{pkg/agtp/gatewayroute}; \texttt{pkg/agtp}
+also includes a local HTTP route-assertion network harness for route
+diversion and replay. Runtime client/server gateway wiring remains
+separate work.
 
-\subsection{14. Implementation status}\label{implementation-status}
+\subsection{21. Implementation hooks}\label{21-implementation-hooks}
 
-The reusable comparator lives in \texttt{pkg/atls/identitypolicy}. It
-compares a session-bound observed assertion with verifier-local expected
-policy. It does not parse wire tokens, verify signatures, choose keys,
-rotate keys, check revocation, or own distributed replay storage.
+The production client hook is:
 
-\texttt{identitypolicy.NewAssertionFromSessionBinding} builds an
-internal assertion after external identity material has already been
-authenticated. The statement must already be tied to the grant,
-audience, allowed confirmation key, minimum session-binding fields, and
-replay policy.
+\begin{itemize}
+\tightlist
+\item
+  \nolinkurl{atls.ClientConfig.IdentityPolicy} for local expected
+  values;
+\item
+  \nolinkurl{atls.ClientConfig.ObservedIdentity} for a session-bound
+  observed assertion extracted from a trusted source.
+\end{itemize}
 
-The client transport calls identity-policy validation after exported
-authenticator and attestation validation, but before returning the
-accepted TLS connection to the caller. Callers may provide an
-\texttt{ObservedIdentity} callback or pass a verified Identity Grant,
-verified Session Binding Statement, and replay cache through
-\texttt{atls.ClientConfig}.
+The hook runs after exported-authenticator and attestation validation,
+but before the accepted TLS connection is returned to the caller.
 
-\texttt{pkg/agtp} provides concrete JWT/JWS and CWT/COSE adapters. The
-package name is historical/reference naming. The adapters verify grants
-and binding statements using locally configured issuer, audience,
-signing methods, protected \texttt{kid}, and key lookup policy. They do
-not choose trusted Manager keys, rotate keys, define revocation policy,
-define deployment policy, or provide distributed replay storage.
+The client computes expected session binding from the accepted exported
+authenticator and attestation result: the leaf public key, TLS exporter
+digest, certificate request context, and attestation binder when
+attestation is present. The observed assertion must carry matching
+binding values and a non-expired \texttt{expires\_at} value before its
+identity fields are compared with local policy.
 
-\texttt{VerifySessionIdentityJWT} is the fail-closed direct JWT/JWS
-gate: it verifies the Manager-signed grant, verifies the Session Binding
-Statement, checks binding-signer authorization, compares session binding
-and local policy, and then commits the replay nonce before returning
-acceptance.
+The profile gives the client two defenses:
 
-\subsection{15. Evaluation boundary and conformance
-checklist}\label{evaluation-boundary-and-conformance-checklist}
+\begin{itemize}
+\tightlist
+\item
+  relay defense: the observed assertion is tied to this accepted TLS
+  session at D2;
+\item
+  diversion defense: the session-bound observed identity matches locally
+  expected deployment, Agent, task, and authorization values at D3
+  through D6.
+\end{itemize}
 
-Tests and local harnesses are useful but not enough for the full
-security claim. The claim is receiver-verifiable linkage: the verified
-grant, Session Binding Statement, accepted session, attestation result,
-replay state, and local expected policy all describe the same intended
-interaction.
+\subsection{22. Validation algorithm}\label{22-validation-algorithm}
 
-An implementation claiming this profile should evaluate relay, borrowed
-attestation, token substitution, multiple tasks on one TLS connection,
-HTTP/2 or gRPC connection reuse, TLS resumption, 0-RTT behavior,
-distributed replay-cache races, gateway route confusion, malformed
-JWT/CWT/COSE inputs, duplicate JSON members, Unicode edge cases, and the
-invariant that a grant is accepted only with the intended binding,
-session, and local policy.
+Validation is split into one authentication phase and one
+policy-comparison phase.
 
-Minimum conformance:
+Authentication phase:
 
 \begin{enumerate}
 \def\labelenumi{\arabic{enumi}.}
 \tightlist
 \item
-  Identity Grant and Session Binding Statement authorities are
-  separated.
+  Authenticate external identity material and construct one internal
+  assertion.
 \item
-  The statement binds the exact signed grant bytes through
-  \texttt{grant\_hash}.
+  Reject if the assertion is not bound to the accepted TLS session.
 \item
-  L2 uses the fixed exporter label and \texttt{sbaip\_context\_v1} bytes
-  for this profile version.
+  Reject if the assertion is expired, not yet valid, stale, or missing
+  required freshness metadata.
 \item
-  The verifier compares endpoint key, exporter hash, context hash,
-  nonce, and attestation binder when present.
-\item
-  Replay state is atomic and committed before acceptance is returned.
-\item
-  Required L3 through L6 values come from local expected policy, not
-  peer metadata.
-\item
-  Decision-sensitive semantic references are canonical and
-  registry-scoped.
-\item
-  JWT/CWT/COSE parsing is fail-closed for type, algorithm, key,
-  audience, duplicate-field, nesting, and critical-header ambiguity.
-\item
-  Accepted assertion expiry is the earliest applicable component expiry.
-\item
-  Gateway mode authenticates the gateway endpoint and gateway-to-Agent
-  route separately.
+  Reject if replay protection cannot be enforced for a one-shot
+  acceptance API.
 \end{enumerate}
 
-\subsection{Appendix A. Claim maps}\label{appendix-a.-claim-maps}
+Policy-comparison phase, for each dimension required by policy:
 
-\subsubsection{A.1 Identity Grant}\label{a.1-identity-grant}
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Load the local expected value.
+\item
+  Reject if the expected value is missing, ambiguous, non-canonical, or
+  only peer supplied.
+\item
+  Extract the observed value for the required dimension from the
+  authenticated internal assertion.
+\item
+  Reject if the observed value is missing or non-canonical.
+\item
+  Compare the observed value with the expected value.
+\item
+  Reject on mismatch.
+\item
+  Continue to the next required dimension.
+\end{enumerate}
+
+The replay key is atomically committed after policy comparison succeeds
+and before the verifier returns an accepted identity.
+
+For set-like D6 values such as scopes, resources, or authorization
+details, the observed set must satisfy local policy. The default
+\texttt{exact} mode rejects both missing and extra observed values.
+\texttt{contains\_all} is allowed only when local policy or a policy
+engine explicitly permits surplus observed authorization values for that
+endpoint, task, Agent, and resource. A peer-provided scope list is not
+enough by itself.
+
+Sender-constraining and replay checks prove possession and freshness.
+They do not authorize surplus scopes, resources, capabilities, or
+authorization details. D6 authorization semantics remain a separate
+local-policy decision.
+
+\subsection{23. Error handling and
+diagnostics}\label{23-error-handling-and-diagnostics}
+
+Validation failures preserve the dimension, field, and error class. The
+current Go API names this diagnostic field \texttt{Layer} for
+compatibility. Callers can distinguish local policy configuration errors
+from missing peer claims, mismatched values, stale keys, replay,
+unsupported profile versions, and binding mismatches.
+
+Aggregated validation errors remain inspectable by dimension and field
+so callers can fail closed while still reporting actionable diagnostics.
+
+The validator rejects unsafe identity-policy values, including invalid
+UTF-8 and ASCII control characters \texttt{U+0000} through
+\texttt{U+001F} and \texttt{U+007F}, including CRLF. For repository
+policy values that are never intended to carry URI query text or human
+display markup, the validator also rejects HTML delimiter characters
+\texttt{\textless{}}, \texttt{\textgreater{}}, \texttt{\&}, \texttt{"},
+and \texttt{\textquotesingle{}}. It limits individual values to 1024
+bytes and set-like fields to 128 values. Validation errors report only
+dimension, field, and error class; they do not echo raw peer values.
+These restrictions are input validation and log-safety controls. HTTP or
+HTML presentation layers still need normal output escaping and CSRF
+protections.
+
+\subsection{24. Minimal implementation
+path}\label{24-minimal-implementation-path}
+
+A small implementation can be staged without changing the lower-layer
+TLS or post-handshake attestation wire protocol:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  Define a local policy input structure for D3 through D6 expected
+  values.
+\item
+  Define extraction points for observed values.
+\item
+  Authenticate the observed identity material before constructing an
+  internal assertion.
+\item
+  Add fail-closed validators for exact-match string fields.
+\item
+  Add set-containment or exact-set validation for scopes, resources, and
+  authorization details.
+\item
+  Add replay-cache support for one-shot binding nonces or IDs.
+\item
+  Wire validation before treating an accepted peer as the intended
+  deployment, Agent, task, or authorized actor.
+\end{enumerate}
+
+The lower-layer verifier can remain focused on D0 through D2. D3 through
+D6 enforcement belongs at the component that has deployment policy,
+Agent metadata, computation state, and authorization decisions.
+
+\subsection{25. Implementation status}\label{25-implementation-status}
+
+The reusable validator lives in \nolinkurl{pkg/atls/identitypolicy}. It
+implements the expected-versus-observed comparison model and
+session-bound assertion validation described in this profile. The client
+transport calls it when \nolinkurl{atls.ClientConfig.IdentityPolicy} is
+enabled.
+
+The same package provides
+\nolinkurl{identitypolicy.NewAssertionFromSessionBinding} for the
+post-authentication step. It builds an internal \texttt{Assertion} from
+an already authenticated Identity Grant and an already-verified Session
+Binding Statement. It does not parse wire tokens or verify signatures.
+Before policy comparison, the statement must be tied to the grant,
+audience, allowed confirmation key, and minimum session-binding fields.
+\nolinkurl{identitypolicy.SessionBindingOptions} can attach a replay
+cache for one-shot binding nonces.
+
+The client config supports two integration styles. Callers can provide a
+custom \nolinkurl{ObservedIdentity} callback, or they can pass a
+verified Identity Grant, a verified Session Binding Statement, and an
+optional replay cache directly on \nolinkurl{atls.ClientConfig}. In both
+cases, the transport validates the resulting assertion against the
+accepted TLS session before returning the connection. For the direct
+grant/statement path, replay-cache marking happens only after
+session-binding and local policy comparison succeed.
+
+\texttt{pkg/agtp} is a historical package name for experimental
+repository reference adapters. It is not the Direct-Agent runtime
+verifier dependency; the runtime client path uses \texttt{pkg/clients}
+plus \nolinkurl{pkg/atls/identitypolicy}. \texttt{pkg/agtp} provides
+concrete JWT/JWS and CWT/COSE wire-token adapters for compatibility and
+cross-checking. The JWT/JWS adapter verifies Identity Grants and Session
+Binding Statements using locally configured issuer, audience, signing
+methods, and key lookup policy. It does not choose trusted Manager keys,
+rotate keys, perform revocation, define deployment policy, or own
+distributed replay storage.
+
+\nolinkurl{pkg/agtp/gatewayroute} validates already-verified Gateway
+Route Assertions against verifier-local route policy and optional
+final-Agent holder-of-key proofs. It checks route, tenant, authority
+scope, policy, target Agent, request context, task or context, audit
+hash, freshness, and replay state. \texttt{pkg/agtp} adds JWT/JWS and
+CWT/COSE route-assertion adapters that verify protected \texttt{kid},
+issuer, audience, expiry, nonce, grant hash, gateway session-binding
+hash, holder-of-key proof hash, replay state, and local route policy
+before acceptance. These adapters are descriptive implementation
+references; they do not make AGTP a normative dependency and they do not
+replace runtime client/server wiring. The current HTTP route-assertion
+harness covers route-token policy checks across a request boundary, not
+a full gateway runtime.
+
+The initial JWT/JWS adapter treats grant \texttt{cnf.kid} as the
+authorized session-binding signer key. The Session Binding Statement
+signer is taken from the protected JWS \texttt{kid} header and later
+checked by \nolinkurl{identitypolicy} against the verified grant.
+Thumbprint-based confirmation, such as \texttt{cnf.jkt}, can be added
+when a deployment defines how key thumbprints map to local verification
+keys.
+
+For reference-adapter callers that want one fail-closed acceptance gate,
+the legacy-named \texttt{pkg/agtp} adapter exposes
+\nolinkurl{VerifySessionIdentityJWT}. That helper verifies the
+Manager-signed Identity Grant, verifies the Session Binding Statement,
+checks binding-signer authorization, compares the resulting assertion
+with local expected \nolinkurl{identitypolicy.Policy} values and the
+accepted TLS session binding, and only then marks the binding nonce in
+the replay cache.
+
+The implemented production profile covers:
+
+\begin{itemize}
+\tightlist
+\item
+  trusted Manager or policy-authority key lookup for Identity Grants
+  through \nolinkurl{JWTVerifyOptions};
+\item
+  issuer, audience, signing-method, \texttt{kid}, expiration, issued-at,
+  token type, profile version, and \texttt{jti} checks;
+\item
+  confirmation-key binding through Identity Grant \texttt{cnf.kid};
+\item
+  Session Binding Statement signer authorization against the verified
+  grant;
+\item
+  comparison with the accepted TLS endpoint key, TLS exporter hash,
+  request context, and optional attestation binder;
+\item
+  local \nolinkurl{identitypolicy.Policy} comparison for required D3
+  through D6 values;
+\item
+  replay-cache enforcement before the observed identity is accepted;
+\item
+  local Gateway Route Assertion validation for gateway-routed
+  deployments, including policy-bound diversion and required final-Agent
+  holder-of-key proof checks;
+\item
+  local HTTP route-assertion harness coverage for route diversion and
+  replay;
+\item
+  local QUIC/TLS early-data authentication gating coverage for
+  pre-binding rejection.
+\end{itemize}
+
+\nolinkurl{pkg/production} composes the Direct-Agent v1 checks with
+role-separated trust and revocation snapshots, signed attestation-result
+appraisal, and a TLS-protected Redis/Valkey SETNX adapter. The concrete
+supported choices and consumer boundary are fixed in
+\nolinkurl{docs/production-deployment-profile.md}.
+
+Each deployment still supplies its own trusted keys, expected policy
+values, revocation data, Redis/Valkey service, and attestation verifier
+output. Those sources can be Manager configuration, Agent metadata,
+computation state, an authorization policy engine, or a fail-closed
+registry integration. They must not be raw peer-controlled metadata.
+
+\subsection{26. Evaluation boundary}\label{26-evaluation-boundary}
+
+Negative test vectors, unit tests, and dependency-free live-style
+harnesses are necessary, but they are not formal proof and are not
+sufficient evidence for a broad deployment security claim. The
+profile\textquotesingle s central implementation claim is
+receiver-verifiable linkage: the verified grant, Session Binding
+Statement, accepted session, attestation result, replay state, and local
+expected policy all describe the same intended interaction.
+
+An implementation that claims this profile should evaluate at least:
+
+\begin{itemize}
+\tightlist
+\item
+  relay attacks with real network endpoints and an active relay;
+\item
+  borrowed hardware attestation across sessions;
+\item
+  token substitution and cross-JWT or cross-envelope confusion;
+\item
+  multiple tasks over one TLS connection;
+\item
+  HTTP/2 or gRPC connection reuse;
+\item
+  TLS resumption and 0-RTT behavior;
+\item
+  distributed replay-cache races under multi-node storage;
+\item
+  gateway route confusion when gateway-routed mode is enabled;
+\item
+  fuzzing of JWT claims, Unicode values, duplicate JSON keys, malformed
+  protected headers, malformed base64url, and malformed JWS structure;
+\item
+  a small model or property test for the invariant that a grant is
+  accepted only with the intended binding, session, and local expected
+  policy.
+\end{itemize}
+
+\nolinkurl{docs/live-red-team-report.md} records which of these are
+covered by the current repository and which remain future evaluation
+work.
+
+Current repository coverage includes local loopback relay checks, HTTP/2
+connection-reuse checks, local gRPC reuse checks, malformed JWT/CWT
+corpus checks, deterministic acceptance-invariant coverage for the JWT
+gate, local gateway route-assertion red-team tests for policy-bound
+diversion and holder-of-key proof requirements, a local HTTP
+route-assertion harness, JWT/JWS plus CWT/COSE route-assertion adapters,
+local TLS-resumption coverage, QUIC/TLS early-data authentication
+gating, and a 60-second JWT/JWS fuzz pass. Remaining work includes
+end-to-end application 0-RTT payload behavior, broader deployment gRPC
+connection pooling, runtime gateway wiring, longer randomized property
+or fuzz campaigns, and hardware-backed confidential-VM attestation
+replay.
+
+\subsection{27. Conformance checklist}\label{27-conformance-checklist}
+
+A direct-Agent implementation conforms to this profile only when all of
+the following are true for required-mode identity acceptance:
+
+\begin{itemize}
+\tightlist
+\item
+  the deployment names its D2 construction and replay domain, verifies
+  only that construction and documents its retention and confirmation
+  assumptions;
+\item
+  the Manager or policy-authority signature on the Identity Grant is
+  verified under a locally trusted key namespace;
+\item
+  the Session Binding Statement signature is verified under the
+  confirmation key authorized by the verified grant or by verifier-local
+  policy;
+\item
+  the Session Binding Statement names the exact Identity Grant through
+  the domain-separated \texttt{grant\_hash} over the exact signed grant
+  bytes;
+\item
+  endpoint-key hash, TLS exporter hash, request-context hash, and
+  required attestation-binder hash match the accepted session and local
+  context;
+\item
+  assertion expiry is the earliest applicable expiry across grant,
+  binding, attestation, collateral, replay TTL, and local policy;
+\item
+  replay protection uses an atomic one-shot insert before acceptance is
+  returned;
+\item
+  all required D3 through D6 values are compared with verifier-local
+  expected policy and not with peer-selected metadata;
+\item
+  decision-sensitive semantic references are canonical under a known
+  registry namespace and version;
+\item
+  JWT/JWS or CWT/COSE parser behavior rejects token-type, key-use,
+  algorithm, audience, and duplicate-claim confusion;
+\item
+  gateway-routed deployments additionally validate a Gateway Route
+  Assertion and do not treat gateway TLS binding as final-Agent proof.
+\end{itemize}
+
+\subsection{Appendix A. Identity Grant JWT claim
+map}\label{appendix-a-identity-grant-jwt-claim-map}
+
+The initial JWT/JWS profile uses two signed JWTs for different authority
+questions:
+
+\begin{itemize}
+\tightlist
+\item
+  Identity Grant JWT: a Manager or policy authority signs upper-layer
+  identity, task, and authorization values that the peer is allowed to
+  claim.
+\item
+  Session Binding Statement JWT: the Agent confirmation key signs a
+  holder-of-key statement binding the verified grant to the accepted TLS
+  session.
+\end{itemize}
+
+The Session Binding Statement JWT does not authorize service, tenant,
+task, scope, resource, or capability values. Those semantic values
+belong in the Identity Grant JWT and are accepted only after local
+policy comparison.
+
+This appendix uses generic profile claim names. The
+repository\textquotesingle s legacy AGTP adapters may expose the first
+two fields as \texttt{agtp\_type} and \texttt{agtp\_version}.
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2400}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1400}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
-Field
+Identity Grant JWT field
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Source or form
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
 Purpose
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Dimension
 \end{minipage} \\
 \midrule\noalign{}
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-protected \texttt{kid} & Selects the Manager or policy-authority
-verification key inside a verifier-controlled namespace. \\
-protected \texttt{alg} & Must match local algorithm policy.
-\texttt{none} is forbidden. \\
-\texttt{profile\_type} & \texttt{sbaip.identity-grant}; legacy
-\texttt{agtp\_type} may be mapped only by an explicit compatibility
-profile. \\
-\texttt{profile\_version} & Reject unsupported versions before
-interpreting claims. \\
-\texttt{iss} & Trusted Manager or policy authority. \\
-\texttt{aud} & Relying service or application profile audience. \\
-\texttt{sub} & Upper-layer subject, usually the Agent when
-\texttt{agent} is absent. \\
-\texttt{jti} or \texttt{cti} & Unique grant ID for diagnostics,
-revocation, and freshness handling. \\
-\texttt{iat}, \texttt{exp} & Grant freshness and lifetime. \\
-\texttt{cnf.kid} & Agent confirmation key authorized to sign the Session
-Binding Statement. \\
-\texttt{authorized\_endpoint\_keys} & Optional endpoint keys explicitly
-authorized for session binding. \\
-L3 fields & \texttt{service}, \texttt{tenant}, \texttt{deployment},
-\texttt{environment}, region, or equivalent deployment claims. \\
-L4 fields & \texttt{workload}, \texttt{agent},
-\texttt{agent\_public\_key}, process or manifest references. \\
-L5 fields & \texttt{computation\_id}, \texttt{task\_id},
-\texttt{thread\_id}, \texttt{delegation\_id}, \texttt{intent\_ref}. \\
-L6 fields & \texttt{capability\_ref}, \texttt{ontology\_id},
-\texttt{scope}/\texttt{scopes}, \texttt{resource}/\texttt{resources},
-\texttt{authorization\_details}. \\
+JWS protected header \texttt{kid} & Manager or policy-authority signing
+key ID & Select the local verification key for the signed grant. The
+value is only a key-selection hint. & prerequisite \\
+JWS protected header \texttt{alg} & locally allowed signing method &
+Prevent algorithm confusion. \texttt{none} is forbidden. &
+prerequisite \\
+\texttt{profile\_type} & \nolinkurl{sbaip.identity-grant} & Distinguish
+the grant token from other repository profile tokens. & profile guard \\
+\nolinkurl{profile_version} & \texttt{1} & Reject unsupported
+wire-profile versions before interpreting claims. & profile guard \\
+\texttt{iss} & trusted Manager or policy authority & Identify the
+authority that issued the grant. & prerequisite \\
+\texttt{aud} & relying service or application profile audience & Ensure
+the grant was issued for this verifier or application profile. &
+prerequisite \\
+\texttt{sub} & upper-layer subject, usually the Agent when
+\texttt{agent} is absent & Provide the subject authorized by the grant.
+& D4 \\
+\texttt{jti} & unique grant ID & Support grant uniqueness, revocation,
+diagnostics, and replay-sensitive handling. & freshness \\
+\texttt{iat} & issued-at time & Detect future-issued or malformed grants
+and support freshness decisions. & freshness \\
+\texttt{exp} & expiration time & Bound the lifetime of the authority
+statement. & freshness \\
+\texttt{cnf.kid} & Agent confirmation key ID & Name the key allowed to
+sign the Session Binding Statement for this grant. & D4 / D2
+prerequisite \\
+endpoint keys & optional endpoint key IDs & Claim:
+\nolinkurl{authorized_endpoint_keys}. Allow explicitly named endpoint
+keys when the deployment uses that binding model. & D4 / D2
+prerequisite \\
+\texttt{service} & application service name or ID & Bind the grant to
+the intended service. & D3 \\
+\texttt{tenant} & tenant or account ID & Bind the grant to the intended
+tenant. & D3 \\
+\texttt{deployment} & deployment, region, cluster, or environment slice
+& Bind the grant to the intended deployment target. & D3 \\
+\texttt{environment} & production, staging, development, or similar &
+Bind the grant to the intended environment class. & D3 \\
+\texttt{workload} & workload, process, or component ID & Bind the grant
+to the intended workload. & D4 \\
+\texttt{agent} & Agent identity & Bind the grant to the intended Agent
+rather than any peer on the same platform. & D4 \\
+\nolinkurl{agent_public_key} & stable Agent public-key reference or
+fingerprint & Bind the Agent identity to a specific key when required by
+policy. & D4 \\
+\nolinkurl{computation_id} & computation or job ID & Bind the grant to a
+computation instance. & D5 \\
+\texttt{task\_id} & task ID & Bind the grant to the intended task. &
+D5 \\
+\texttt{thread\_id} & thread, conversation, or workflow ID & Bind the
+grant to the intended thread or workflow context. & D5 \\
+\texttt{delegation\_id} & delegation token or delegation record ID &
+Bind the grant to a specific delegation chain or authorization handoff.
+& D5 \\
+\texttt{intent\_ref} & stable intent reference & Bind the grant to a
+canonical task or intent family. & D5 \\
+\nolinkurl{capability_ref} & stable capability reference & Bind the
+grant to a canonical capability or resource-action class. & D6 \\
+\texttt{ontology\_id} & stable policy vocabulary or namespace ID &
+Identify the vocabulary used to interpret semantic references. & D6 \\
+\texttt{scope} / \texttt{scopes} & OAuth-style scope values & State
+coarse authorization strings for local policy comparison. & D6 \\
+\texttt{resource} / \texttt{resources} & resource indicators or resource
+URIs & State the resources the grant may be used against. & D6 \\
+\nolinkurl{authorization_details} & profile-specific authorization
+detail strings & Carry fine-grained authorization constraints. & D6 \\
 \end{longtable}
 
-\subsubsection{A.2 Session Binding
-Statement}\label{a.2-session-binding-statement}
+\subsection{Appendix B. Session Binding Statement JWT claim
+map}\label{appendix-b-session-binding-statement-jwt-claim-map}
+
+The Session Binding Statement JWT carries session facts, not semantic
+authority. A verifier that accepts JWT/JWS identity material MUST verify
+this JWT under the Agent confirmation key authorized by the verified
+Identity Grant and MUST reject missing, mismatched, expired, replayed,
+non-canonical, or unsupported binding material.
+
+This appendix uses generic profile claim names. The
+repository\textquotesingle s legacy AGTP adapters may expose the first
+two fields as \texttt{agtp\_type} and \texttt{agtp\_version}.
 
 \begin{longtable}[]{@{}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}
-  >{\raggedright\arraybackslash}p{(\columnwidth - 2\tabcolsep) * \real{0.5000}}@{}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2400}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2700}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.3500}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1400}}@{}}
 \toprule\noalign{}
 \begin{minipage}[b]{\linewidth}\raggedright
-Field
+Session Binding Statement JWT field
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Source or form
 \end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
 Purpose
+\end{minipage} & \begin{minipage}[b]{\linewidth}\raggedright
+Dimension
 \end{minipage} \\
 \midrule\noalign{}
 \endhead
 \bottomrule\noalign{}
 \endlastfoot
-protected \texttt{kid} & Selects the Agent confirmation or explicitly
-authorized endpoint key. \\
-protected \texttt{alg} & Must match local binding-key policy.
-\texttt{none} is forbidden. \\
-\texttt{profile\_type} & \texttt{sbaip.session-binding}; legacy
-\texttt{agtp\_type} may be mapped only by an explicit compatibility
-profile. \\
-\texttt{profile\_version} & Reject unsupported versions before
-interpreting binding fields. \\
-\texttt{aud} & Relying service or application profile audience. \\
-\texttt{jti} & Unique binding statement ID. \\
-\texttt{iat}, \texttt{exp} & Binding freshness and lifetime. \\
-\texttt{grant\_hash} & Domain-separated hash of the exact signed
-Identity Grant bytes. \\
-\texttt{leaf\_public\_key\_sha256} & Hash of accepted TLS or
-exported-authenticator endpoint public key. \\
-\texttt{tls\_exporter\_sha256} & Hash of the accepted TLS exporter
-output. \\
-\texttt{request\_context\_sha256} & Hash of the exact
-\texttt{sbaip\_context\_v1} bytes. \\
-\texttt{attestation\_binder\_sha256} & Hash of
-\texttt{attestation\_binding\ =\ H(leaf\_spki\ \textbar{}\textbar{}\ EKM)}
-when attestation binding is present. \\
-\texttt{nonce} & One-shot binding value used for replay protection. \\
+JWS protected header \texttt{kid} & Agent confirmation or explicitly
+authorized endpoint key ID & Select the candidate binding-signature key.
+The key is accepted only if authorized by the verified grant or local
+policy. & D2/D4 prerequisite \\
+JWS protected header \texttt{alg} & locally allowed signing method &
+Prevent algorithm confusion. \texttt{none} is forbidden. &
+prerequisite \\
+\texttt{profile\_type} & \nolinkurl{sbaip.session-binding} & Distinguish
+the binding token from grants, envelopes, or unrelated JWTs. & profile
+guard \\
+\nolinkurl{profile_version} & \texttt{1} & Reject unsupported
+wire-profile versions before interpreting binding fields. & profile
+guard \\
+\texttt{aud} & relying service or application profile audience & Ensure
+the statement was issued for this verifier or profile. & D2
+prerequisite \\
+\texttt{jti} & unique binding statement ID & Support diagnostics and
+one-shot replay handling. & freshness \\
+\texttt{iat} & issued-at time & Detect future-issued or malformed
+binding statements. & freshness \\
+\texttt{exp} & expiration time & Bound the lifetime of the session
+proof. It should not exceed the grant lifetime. & freshness \\
+\texttt{grant\_hash} & domain-separated hash of exact signed Identity
+Grant bytes & Bind the statement to the exact Manager-signed grant that
+was verified. & D2 \\
+\nolinkurl{leaf_public_key_sha256} & hash of accepted TLS or
+exported-authenticator endpoint public key & Confirm the accepted
+endpoint key. This is auxiliary and is not session-unique by itself. &
+D2 \\
+\nolinkurl{tls_exporter_sha256} & SHA-256 of the accepted TLS exporter
+output for label \texttt{Attestation} and the accepted context bytes &
+Bind the statement to the current TLS exporter value without exposing
+the exporter value. & D2 \\
+\nolinkurl{request_context_sha256} & SHA-256 of the exact canonical
+application context accepted for the Exported Authenticator
+\nolinkurl{certificate_request_context} bytes & Bind the statement to
+the application-specific authentication instance. & D2 \\
+\nolinkurl{attestation_binder_sha256} & SHA-256 of `attestation\_binding
+= H(leaf\_spki & & EKM)`, when present \\
+\texttt{nonce} & one-shot nonce or unique binding value & Prevent replay
+of an otherwise valid binding statement. & freshness \\
 \end{longtable}
 
-\subsection{Appendix B. Packaging and trust-flow
-note}\label{appendix-b.-packaging-and-trust-flow-note}
+The receiver compares these fields as strict, already-canonical values.
+It does not repair aliases, reserialize JSON to compute
+\texttt{grant\_hash}, infer missing binding fields from peer metadata,
+or treat a valid Identity Grant JWT as session-bound without the Session
+Binding Statement JWT.
 
-A deployment may package the Manager-signed Identity Grant inside or
-alongside the Agent-signed Session Binding Statement. Packaging does not
-merge authorities. The verifier still authenticates the Manager
-signature, the Agent binding signature, the exact grant hash, the
-current session binding, replay state, and local policy.
+\subsection{Appendix C. Authority separation and envelope
+packaging}\label{appendix-c-authority-separation-and-envelope-packaging}
+
+A deployment may package the Manager-signed Identity Grant inside, or
+alongside, the Agent-signed Session Binding Statement so an
+implementation passes around one envelope. Packaging does not merge
+authorities. The verifier still validates the Manager or
+policy-authority signature on the grant, validates the Agent
+confirmation-key signature on the session binding, checks that the
+binding names the exact verified grant, and compares the resulting
+assertion with local policy.
 
 Moving semantic grant fields directly into an Agent-signed Session
-Binding Statement changes the trust model by making the Agent the
-authority for service, tenant, task, scope, resource, and capability
-claims. Profiles that need Manager or policy-authority authorization
-MUST NOT do that.
+Binding Statement would make the Agent the authority for service,
+tenant, task, scope, resource, and capability claims. That changes the
+trust model and is unsafe for profiles that need Manager- or
+policy-authority-issued authorization.
 
-A single Manager-signed token that also includes session-binding values
-is possible only when the Manager participates in, or receives
-trustworthy evidence of, the per-connection binding. That design moves
-freshness and replay responsibility to the Manager path.
+A single Manager-signed JWT that also includes session-binding values is
+possible only when the Manager participates in, or is given trustworthy
+evidence of, the per-connection TLS binding. That design adds an online
+authority dependency and moves replay and freshness responsibilities to
+the Manager path.
+
+The two-JWT design adds one additional JWS verification plus a
+domain-separated hash over the exact compact Identity Grant JWT bytes.
+This is usually small compared with TLS setup and attestation
+verification. Verifiers MUST NOT cache a verified Identity Grant as
+acceptance evidence across sessions. Internal optimization must still
+re-check signature, expiration, revocation state, profile version,
+issuer, audience, grant hash, fresh Session Binding Statement, replay
+state, and local policy for each accepted session.
+
+The reusable legacy-named \texttt{pkg/agtp} JWT/JWS adapter also
+supports a single-envelope verification path. In that profile, the outer
+envelope is signed by the Agent binding key and carries the exact inner
+Manager-signed Identity Grant JWT plus the session-binding fields. The
+verifier still authenticates the inner Manager grant, authenticates the
+outer Agent binding statement, compares the outer \texttt{grant\_hash}
+with the exact inner grant bytes, enforces replay and freshness, and
+compares the resulting assertion with local policy. Agent-signed
+semantic claims in the outer envelope are not Manager authorization. The
+current runtime client configuration remains wired to the two-token
+JWT/JWS profile unless a caller explicitly uses the envelope verifier.
+
+\subsection{Appendix D. Non-normative trust-flow
+example}\label{appendix-d-non-normative-trust-flow-example}
+
+\begin{verbatim}
+sequenceDiagram
+  participant M as Bob Manager
+  participant B as Bob Agent
+  participant A as Alice
+  participant X as Malware Agent on Alice machine
+
+  M->>B: Identity Grant signed by Manager key
+  Note over M,B: Grant authorizes Bob Agent key
+
+  A->>B: Start TLS session and profile binding
+  B->>A: Identity Grant
+  B->>A: Session Binding Statement signed by Bob Agent key
+
+  X-->>A: Injects peer-provided identity metadata
+  X-->>A: Replays another grant or binding statement
+
+  A->>A: Verify grant with trusted Bob Manager public key
+  A->>A: Verify session binding with Bob Agent key from grant
+  A->>A: Check expected service, Agent, task, and capability
+  A->>A: Reject metadata not signed or not bound to this session
+\end{verbatim}
+
+Bob Manager issues an authorization grant for Bob Agent. Bob Agent
+communicates with Alice and binds the Manager grant to the current
+accepted TLS session. Malware on Alice\textquotesingle s machine can try
+to inject peer-provided metadata or reuse an old grant or binding
+statement, but it cannot create a valid Manager-signed grant or
+Bob-Agent-key-signed session binding for the current accepted session.
+
+Alice accepts only the Manager-signed grant and the Agent-signed session
+binding after local expected service, Agent, task, and capability checks
+pass. This does not protect a fully compromised Alice process or local
+policy store.
 
 \end{document}

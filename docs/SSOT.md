@@ -1,6 +1,6 @@
 # Session-Bound Agent Identity Profile
 
-Draft v0.5-review2
+Draft v0.5-review4
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -36,6 +36,14 @@ protocol.
 Within this repository, this Markdown file is the normative source for the
 profile. Rendered specifications, notes, reports, and tests are derived from it
 unless they explicitly say otherwise.
+
+Direct-Agent v1 has two distinct D2 constructions in this document. Section 11
+defines the reference encoding and Section 11.2 specifies the deployed
+`pkg/production` encoding. A deployment MUST select one locally before
+verification. The same token version does not imply identical exporter inputs
+or replay namespaces. Section 16 gives the matching replay rules. The
+[public-draft comparison](ietf-draft-alignment.md) records the separate
+experimental V2 profile and the limits of interoperability.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
@@ -433,8 +441,9 @@ accepted session, the field is absent unless deployment policy requires it.
 
 ## 11. D2 Binding Construction
 
-This section fixes the byte-level D2 binding construction for the direct-Agent
-profile. A verifier MUST NOT replace these inputs with peer-selected labels,
+This section fixes the reference D2 binding construction for Direct-Agent v1.
+For the supported production construction see Section 11.2.
+A verifier MUST NOT replace these inputs with peer-selected labels,
 inferred context, display names, or reserialized semantic metadata.
 
 > Related references: RFC 8446 for TLS 1.3 exporter behavior, RFC 9261 for
@@ -462,7 +471,7 @@ Inputs:
   method, path, tenant, or resource values that affect local policy.
 
 The accepted `context` bytes are canonical application context bytes. For the
-current direct-Agent JWT/JWS and CWT/COSE profile they are constructed by the
+reference JWT/JWS and CWT/COSE construction they are constructed by the
 verifier, or by verifier-trusted local application state, before acceptance:
 
 ```text
@@ -575,9 +584,11 @@ peer-selected exporter label. Unsupported labels fail closed. The exact label
 construction; new incompatible profiles SHOULD use a profile-namespaced exporter
 label and a new profile version rather than silently changing this one.
 
-The verifier MUST compare `tls_exporter_sha256` with the accepted TLS exporter
-value and MUST compare `request_context_sha256` with the exact accepted context
-bytes. It MUST NOT infer either value from peer-provided metadata.
+The verifier MUST compare `tls_exporter_sha256` and `request_context_sha256`
+to locally computed hashes of the EKM and the selected request bytes,
+respectively. The reference construction hashes the full context. Section
+11.2 hashes the canonical action. The verifier MUST NOT infer either value
+from peer-provided metadata.
 
 RFC 9266 `tls-exporter` channel binding identifies the TLS connection. That is
 not enough when multiple authentication instances, tasks, Agents, capabilities,
@@ -590,8 +601,7 @@ Reuse rules:
 - a Session Binding Statement MUST NOT be replayed across different
   `context` values, tasks, delegations, capabilities, or relying-service
   audiences;
-- replay cache entries are keyed over the verified grant hash, audience,
-  TLS exporter hash, request-context hash, and nonce;
+- the replay reservation MUST use the selected key in Section 16;
 - HTTP/2 multiplexing and connection pooling MUST use distinct accepted
   `context` values and one-shot nonces for distinct authentication instances;
 - TLS resumption creates a new accepted TLS connection and MUST NOT reuse a
@@ -658,13 +668,39 @@ Minimum requirements:
 - stale, unknown, or expired attestation collateral and TCB appraisal data fail
   closed.
 
-Replay state SHOULD include the evidence nonce, attestation-result identifier,
-or verifier challenge when the format exposes one, in addition to the verified
-grant hash, audience, request-context hash, and Session Binding Statement nonce.
+Replay state SHOULD track the evidence nonce, attestation-result identifier,
+or verifier challenge when the format exposes one. A renewed result MUST NOT
+reopen the primary replay reservation in Section 16.
 
 The implementation API passes the computed `EvidenceBinding` to both evidence
 and attestation-result verifiers. A verifier that accepts results without
 checking this binding is outside the production profile.
+
+### 11.2 Supported Direct-Agent v1 production binding
+
+The [production profile](production-deployment-profile.md) fixes the local
+protocol identifier to `asb.direct-agent.production.v1`. It uses the existing
+v1 grant and proof types. The verifier MUST select the exact canonical action
+bytes and issue the nonce. The application defines the action serialization.
+The two NULs below are single zero bytes, with no trailing delimiter.
+
+```text
+context = "asb.direct-agent.production.v1" || NUL || nonce || NUL ||
+          canonical_action
+EKM = TLS-Exporter(tls_connection, "Attestation", context, 32)
+request_context_sha256 = SHA-256(canonical_action)
+```
+
+The endpoint-key hash, exporter hash and, when selected, attestation binder
+use the formulas in Section 11 with this EKM. The signed proof binds the
+grant hash, audience and nonce separately. The verifier MUST compare them to
+its verified grant and local expectations. The attested composition requires
+the binder. Software-only requires its absence in both expected and signed
+values. A verifier MUST NOT try another construction after a mismatch.
+
+The [v1 vectors](../interop/direct-v1/README.md) cover both encodings. The
+historical `hwtls-l2-context-v1` fixture exercises legacy hash comparisons
+only. It is not a reference encoding or a selectable fallback.
 
 ## 12. Verification model
 
@@ -697,6 +733,9 @@ assertion is built only from verified material.
 13. Atomically commit the replay key before returning a successful acceptance
     decision. If the replay insert fails because the key already exists, or if
     the replay store is unavailable in required mode, reject the attempt.
+14. In the production composition, recheck the role-specific trust sources,
+    applicable appraisal and freshness after confirmation. Return an identity
+    only if those checks still succeed. Apply Section 17 on failure.
 
 `identitypolicy.ValidateAssertion` remains a comparator and binding freshness
 checker. It does not parse wire tokens, verify signatures, select keys, rotate
@@ -938,7 +977,30 @@ Replay mode is explicit:
 | --- | --- |
 | `disabled` | Only when this identity profile is disabled or when a low-level helper is composing validation without making an acceptance decision. It is not valid for required-mode identity acceptance. |
 | `local` | Single-process or test deployments where one in-process replay cache covers all accepted bindings. |
-| `distributed_required` | Multi-process or multi-node production deployments. The store uses atomic insert-with-expiry semantics over `grant_hash`, `aud`, `tls_exporter_sha256`, `request_context_sha256`, and `nonce`. Store unavailability fails closed. |
+| `distributed_required` | Multi-process or multi-node deployments use a shared atomic insert with expiry under the selected key below. Store unavailability fails closed. |
+
+The verifier MUST use the replay domain for its selected entry point. The v1
+keys below join the listed **text** values in order with a single NUL between
+values. The grant digest here includes the `sha256:` prefix. These are logical
+keys before any storage adapter hashing.
+
+- Reference v1 (`MarkSessionBindingUsed`) uses `grant_hash`, `aud`,
+  `tls_exporter_sha256`, `request_context_sha256` and `nonce`. It supplies the
+  signed binding expiry to the cache.
+- Production v1 uses domain, `grant_hash`, `aud`, `request_context_sha256`
+  and `nonce`. The domain is `asb.production.v1` for attested verification
+  or `asb.production.software-only.v1` for software-only. The exporter is
+  still verified in the proof. The retention deadline is the earlier of
+  grant expiry plus Manager skew and proof expiry plus Agent skew. Renewing
+  an attestation cannot shorten this interval. The Redis adapter rounds a
+  positive remaining TTL up to whole milliseconds.
+
+These v1 keys enforce one use of the selected tuple. They do not promise
+nonce-only uniqueness across distinct tuples. The experimental V2 profile
+reserves an audience and verifier nonce in its own length-framed namespace.
+Its prepared assertion retains that reservation through the later of proof
+and challenge expiry. The assertion lifetime and the replay retention
+deadline serve different purposes.
 
 The low-level `identitypolicy.MarkSessionBindingUsed` helper accepts a nil
 cache so callers can validate first and mark replay state only after local
@@ -963,8 +1025,8 @@ Deployments using this profile define:
 - maximum grant and session-binding lifetimes;
 - clock-skew tolerance;
 - replay-cache key shape;
-- replay-cache retention at least as long as the accepted session-binding
-  lifetime.
+- replay-cache retention throughout the acceptance window of the selected
+  tuple, including any applicable clock skew (Section 16).
 
 Revocation has three separate targets:
 
@@ -1004,9 +1066,21 @@ or registry caches MUST NOT be keyed only by `kid`.
 Replay state is committed only after signature validation, session-binding
 comparison, freshness checks, and local policy comparison succeed, but before a
 successful acceptance decision is returned. The commit operation MUST be atomic
-with respect to the replay key. Failed attempts may be logged or rate-limited,
-but they do not consume a one-shot nonce unless deployment policy deliberately
-chooses that anti-probing behavior.
+with respect to the replay key. For the one-shot acceptance paths:
+
+| Observation | Identity | Replay state |
+| --- | --- | --- |
+| Validation fails before insertion | Withhold | No new mark. A separate rate limit can apply. |
+| Store reports a duplicate | Withhold | Preserve the existing reservation. |
+| Insertion or required replication is unconfirmed, including lost or short replies | Withhold | A mark may exist. Never assume rollback or remove it on error. |
+| Insertion confirmed, then trust, appraisal or freshness fails | Withhold | Keep the mark through its retention deadline. |
+| Insertion confirmed and all required checks pass | Return | Keep the mark through its retention deadline. |
+
+After an uncertain commit, a fresh verifier challenge may be needed. The
+application must reconcile unknown operation outcomes independently. A
+successful authentication does not establish that an external effect occurred.
+Confirmation depends on the selected storage topology. A replica acknowledgement
+alone cannot guarantee retention under an arbitrary failover.
 
 ## 18. Core cache-safety rules
 
@@ -1326,6 +1400,8 @@ attestation replay.
 A direct-Agent implementation conforms to this profile only when all of the
 following are true for required-mode identity acceptance:
 
+- the deployment names its D2 construction and replay domain, verifies only
+  that construction and documents its retention and confirmation assumptions;
 - the Manager or policy-authority signature on the Identity Grant is verified
   under a locally trusted key namespace;
 - the Session Binding Statement signature is verified under the confirmation key

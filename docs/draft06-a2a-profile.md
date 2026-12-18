@@ -8,6 +8,10 @@ inspired by
 [`draft-okutomi-session-bound-agent-identity-06`][draft-06]. It is not an IETF
 or A2A conformance claim.
 
+The [December 2026 comparison](ietf-draft-alignment.md) covers public
+SBAIP-09 and Human-02, including the shared Appendix B test vector and
+the outstanding exporter-label and replay requirements.
+
 The wire-profile name is kept for compatibility. The application-facing
 `AcceptedAssertionV2` follows the repository's next-revision design: one scoped
 accepted result, one overall expiry, and a separate replay-retention boundary.

@@ -8,16 +8,19 @@ This note extracts the parts of the Human Coordination work that may need an
 Internet-level interoperability contract. It deliberately leaves local product
 architecture out of that contract.
 
-## Datatracker snapshot
+For the public 13 December revisions and their relationship to the earlier
+proposal, see [SBAIP-09 and Human-02](ietf-draft-alignment.md).
+
+## Historical Datatracker snapshot
 
 Status was rechecked on 10 September 2026 against the IETF Datatracker:
 
-- [`draft-okutomi-agent-human-interaction-00`](https://datatracker.ietf.org/doc/draft-okutomi-agent-human-interaction/)
-  is an Active Internet-Draft (individual), has no RFC stream, and has no
+- [`draft-okutomi-agent-human-interaction-00`](https://datatracker.ietf.org/doc/html/draft-okutomi-agent-human-interaction-00)
+  was an active Internet-Draft (individual), had no RFC stream, and had no
   formal standing in the IETF standards process. It is an intentionally
   incomplete overlay and does not define a wire protocol.
-- [`draft-okutomi-session-bound-agent-identity-06`](https://datatracker.ietf.org/doc/draft-okutomi-session-bound-agent-identity/)
-  is also an Active Internet-Draft (individual) with no RFC stream. It leaves
+- [`draft-okutomi-session-bound-agent-identity-06`](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-06)
+  was also an active Internet-Draft (individual) with no RFC stream. It leaves
   protocol wire formats and deployment choices to binding profiles.
 - [`agentproto`](https://datatracker.ietf.org/wg/agentproto/about/) is now a
   proposed Working Group, with its initial charter under internal review.
