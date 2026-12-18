@@ -48,16 +48,29 @@ rule Sign_Binding:
   --[ Bound(v, pk(ask), cid, exporter, nonce, ctx, grant) ]->
   [ Out(<grant, sign(statement, ask)>) ]
 
-rule Accept:
+/* Independent verifications can overlap. Checking a proof does not
+ * reserve a nonce or give the caller an accepted identity. */
+rule Check:
   let payload = <'asb-grant', v, pk(ask), scope, gid>
       grant = <payload, grant_sig>
       statement = <'asb-binding', v, cid, exporter, nonce, h(grant), ctx>
   in
   [ !Keys(v, isk, ask), !Pending(v, pk(ask), cid, exporter, nonce, scope, ctx),
-    Unused(v, nonce), In(<grant, proof>) ]
+    In(<grant, proof>) ]
   --[ Eq(verify(grant_sig, payload, pk(isk)), true),
       Eq(verify(proof, statement, pk(ask)), true),
-      Accepted(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]->
+      Checked(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]->
+  [ Prepared(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]
+
+/* Linear Unused abstracts an atomic insert for this verifier and nonce. */
+rule Commit:
+  [ Prepared(v, a, c, e, n, s, ctx, g), Unused(v, n) ]
+  --[ Committed(v, a, c, e, n, s, ctx, g) ]->
+  [ Reserved(v, a, c, e, n, s, ctx, g) ]
+
+rule Accept:
+  [ Reserved(v, a, c, e, n, s, ctx, g) ]
+  --[ Accepted(v, a, c, e, n, s, ctx, g) ]->
   [ ]
 
 restriction equality:
@@ -66,8 +79,15 @@ restriction equality:
 lemma acceptance_has_exact_provenance:
   "All v a c e n s ctx g #i.
       Accepted(v,a,c,e,n,s,ctx,g)@i ==>
-      (Ex #j #k #l. Issued(v,a,s,g)@j & Bound(v,a,c,e,n,ctx,g)@k &
-          Challenged(v,a,c,e,n,s,ctx)@l & #j < #k & #k < #i & #l < #i)"
+      (Ex #j #k #l #p #q. Issued(v,a,s,g)@j & Bound(v,a,c,e,n,ctx,g)@k &
+          Challenged(v,a,c,e,n,s,ctx)@l & Checked(v,a,c,e,n,s,ctx,g)@p &
+          Committed(v,a,c,e,n,s,ctx,g)@q &
+          #j < #k & #l < #k & #k < #p & #p < #q & #q < #i)"
+
+lemma nonce_single_commit_within_namespace:
+  "All v a1 a2 c1 c2 e1 e2 n s1 s2 x1 x2 g1 g2 #i #j.
+      Committed(v,a1,c1,e1,n,s1,x1,g1)@i &
+      Committed(v,a2,c2,e2,n,s2,x2,g2)@j ==> #i = #j"
 
 lemma nonce_single_use_within_namespace:
   "All v a1 a2 c1 c2 e1 e2 n s1 s2 x1 x2 g1 g2 #i #j.
@@ -76,6 +96,12 @@ lemma nonce_single_use_within_namespace:
 
 lemma honest_acceptance: exists-trace
   "Ex v a c e n s ctx g #i. Accepted(v,a,c,e,n,s,ctx,g)@i"
+
+lemma concurrent_checks_before_commit: exists-trace
+  "Ex v a c e n s ctx g #i #j #k #l.
+      Checked(v,a,c,e,n,s,ctx,g)@i & Checked(v,a,c,e,n,s,ctx,g)@j &
+      Committed(v,a,c,e,n,s,ctx,g)@k & Accepted(v,a,c,e,n,s,ctx,g)@l &
+      #i < #j & #j < #k & #k < #l"
 
 lemma two_distinct_tasks_on_same_channel: exists-trace
   "Ex v a c e n1 n2 g #i #j #k1 #k2 #l1 #l2.

@@ -5,6 +5,10 @@ claims. The repository source of truth remains `docs/SSOT.md`.
 
 The models are deliberately separated by their relationship to the Go tree:
 
+- [Quint](quint/README.md) checks one-shot replay decisions for two attempts
+  under contention, store failures and expiry.
+- [Tamarin](tamarin/README.md) checks the origin of direct bindings and the
+  order of challenge, proof, check, replay commit and acceptance.
 - `proverif/binding_acceptance.pv` models the current core binding acceptance
   contract at a symbolic protocol level. `MODEL_MAP.md` records the intended
   correspondence to current packages.
@@ -26,3 +30,18 @@ semantics, the Go implementation, or semantic correctness of an Agent's work.
 `HUMAN_COORDINATION_MAP.md` records the Human model-to-Go and requirement map,
 compromise assumptions, and unmodeled boundaries. Application privacy and
 Human-factors claims remain outside this directory.
+
+## Direct acceptance checks
+
+The [formal workflow](../.github/workflows/asb-formal.yaml) runs the two
+checkers independently. The Go tests also run in the ASB Core Boundary job.
+With the tools listed in the linked READMEs on `PATH`, run from the root
+
+```sh
+formal/quint/run.sh
+formal/tamarin/run.sh
+GOWORK=off go test -race -count=1 ./pkg/clients -run '^TestVerifySessionIdentityJWTV2'
+```
+
+See the [V2 mapping](MODEL_MAP.md#direct-v2-acceptance) for requirements,
+implementation observations and assumptions.
