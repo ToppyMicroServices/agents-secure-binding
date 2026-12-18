@@ -64,8 +64,9 @@ without evidence. See the [operator procedure](least-privilege-s3-product.md#res
 - Review the route table and dependencies together. The ordinary Go 1.26.12
   Linux amd64 build lists 224 packages. Standard-library tracing support
   is present. This server wires no application metrics or trace exporter.
-  The loopback test also checks a missing `/metrics` route. Unconnected
-  collectors remain untested.
+  On `/metrics` the loopback test requires only the standard rejection
+  responses, HTTP 405 for GET and HTTP 404 for POST. Unconnected collectors
+  remain untested.
 - Protect the SQLite store, backups, inspection commands, authorized HTTP
   responses and any retained audit artifacts. Keep them out of telemetry.
   The [systemd observation](../internal/s3product/systemd_live_linux_test.go)

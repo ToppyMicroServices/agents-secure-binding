@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -133,8 +134,23 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 					}
 				}
 			}
-			if status, _, _ := h.post(t, "/metrics", struct{}{}); status != http.StatusNotFound {
-				t.Fatal("unexpected application metrics endpoint")
+			// A collector normally uses GET. Check both that request and
+			// POST, the only method routed by the application.
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+h.config.Listen+"/metrics", http.NoBody)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := h.client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, err := io.ReadAll(io.LimitReader(res.Body, 1024))
+			_ = res.Body.Close()
+			if err != nil || res.StatusCode != http.StatusMethodNotAllowed || string(body) != `{"error":"method_not_allowed"}`+"\n" {
+				t.Fatal("unexpected GET metrics response")
+			}
+			if status, raw, _ := h.post(t, "/metrics", struct{}{}); status != http.StatusNotFound || string(raw) != `{"error":"not_found"}`+"\n" {
+				t.Fatal("unexpected POST metrics response")
 			}
 			stop()
 			<-done

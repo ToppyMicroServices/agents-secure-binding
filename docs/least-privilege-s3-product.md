@@ -309,6 +309,13 @@ a newly approved read. Never use a drill to reactivate the retired authority.
 
 ## Operator diagnostics and state classification
 
+These instructions describe builds with the O09 changes. The separately
+recorded `asb-s3-v0.1.0-rc.1` binary from
+[`1b971fb9`](https://github.com/ToppyMicroServices/agents-secure-binding/tree/1b971fb9f73e9cc46906dd3db79a0c150aa70ec8)
+still emits the legacy correlation and outcome diagnostics and derives the
+STS session name from the operation ID. Its earlier AWS qualification applies
+only to those exact bytes. A current build requires its own qualification.
+
 The service writes bounded JSON events to stderr with a UTC timestamp and
 fixed stage and reason. `identity` and `sts` describe credential setup before
 S3 dispatch. `journal` reports persistence failures. `transport` and `shutdown`
@@ -343,7 +350,7 @@ The systemd gate selects STS diagnostics by the isolated service invocation
 and records bounded failure details. Each STS role-session name is `asb-`
 followed by 32 fresh random hexadecimal digits. Remove any lookup that derives
 this name from an operation ID. The service provides no correlation field for
-joining diagnostics to CloudTrail. See the [O09 observations](o08-o09-application-evidence.md#o09).
+joining diagnostics to CloudTrail. See the [O09 observations](https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/o08-o09-application-evidence.md#o09).
 CLI error output does not reliably expose AWS request IDs. Some unauthenticated
 STS requests may also be absent from
 [CloudTrail](https://docs.aws.amazon.com/IAM/latest/UserGuide/cloudtrail-integration.html);

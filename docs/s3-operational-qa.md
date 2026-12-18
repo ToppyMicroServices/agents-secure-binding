@@ -4,7 +4,7 @@ This records the implementation and bounded Linux validation of the follow-ups
 to the 2026-09-27 static review, tracked under Beads `asb-dik`. The successful run
 below covers these tasks. Target-deployment qualification remains separate.
 
-For the current diagnostic policy, see [O09](o08-o09-application-evidence.md#o09).
+For the current diagnostic policy, see [O09](https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/o08-o09-application-evidence.md#o09).
 The historical `asb-dik.7` result below predates removal of operation
 correlation and S3 outcomes from routine diagnostics.
 
