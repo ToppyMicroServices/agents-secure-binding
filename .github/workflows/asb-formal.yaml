@@ -1,0 +1,84 @@
+name: ASB Formal Verification
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/asb-formal.yaml"
+      - "formal/quint/**"
+      - "formal/tamarin/**"
+      - "docs/SSOT.md"
+      - "docs/draft06-a2a-profile.md"
+      - "pkg/clients/identity_jwt*.go"
+      - "pkg/atls/identitypolicy/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/asb-formal.yaml"
+      - "formal/quint/**"
+      - "formal/tamarin/**"
+      - "docs/SSOT.md"
+      - "docs/draft06-a2a-profile.md"
+      - "pkg/clients/identity_jwt*.go"
+      - "pkg/atls/identitypolicy/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check replay transitions with Quint and TLC
+        shell: bash
+        run: |
+          export QUINT_HOME="$RUNNER_TEMP/quint-home"
+          tools="$RUNNER_TEMP/quint-tools"
+          dist="$QUINT_HOME/apalache-dist-0.62.4"
+          mkdir -p "$tools" "$dist"
+          (
+            cd "$tools"
+            curl -fsSL --retry 3 -o quint https://github.com/quint-co/quint/releases/download/v0.35.0/quint-linux-amd64
+            curl -fsSL --retry 3 -o apalache.tgz https://github.com/apalache-mc/apalache/releases/download/v0.62.4/apalache.tgz
+            sha256sum --check <<'SUMS'
+          97168714b661bda7383383f1104e1482d2fc5bda245ac8f49d292c17464c0b39  quint
+          8ac8488422c30d552735bae11b92a2d014d8e02e8608702acc08f9a2d8a9abb2  apalache.tgz
+          SUMS
+            chmod +x quint
+            tar -xzf apalache.tgz -C "$dist"
+          )
+          export PATH="$tools:$JAVA_HOME_21_X64/bin:$PATH"
+          quint --version
+          formal/quint/run.sh
+
+  tamarin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Prove direct acceptance and check witnesses
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/tamarin-tools"
+          mkdir -p "$tools"
+          (
+            cd "$tools"
+            curl -fsSL --retry 3 -o tamarin.tar.gz https://github.com/tamarin-prover/tamarin-prover/releases/download/1.12.0/tamarin-prover-1.12.0-linux64-ubuntu.tar.gz
+            curl -fsSL --retry 3 -o maude.zip https://github.com/maude-lang/Maude/releases/download/Maude3.5.1/Maude-3.5.1-linux-x86_64.zip
+            sha256sum --check <<'SUMS'
+          201be06f469e47cff554df6ca93db8366fc2c69d70c61fcbd1370a1074b469c6  tamarin.tar.gz
+          72ed1ca87e3b3d0dfc6ee1436baf154bf04c45ff97d521bec040c5e8dfc8f92c  maude.zip
+          SUMS
+            tar -xzf tamarin.tar.gz
+            unzip -q maude.zip
+          )
+          export PATH="$tools:$PATH"
+          tamarin-prover --version
+          formal/tamarin/run.sh

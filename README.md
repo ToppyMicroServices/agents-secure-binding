@@ -405,7 +405,7 @@ read the [debug-simple evidence boundary](examples/human-coordination-e2e/README
 | A2A lab | `examples/a2a-multiprocess` | Runnable security scenarios and report schema |
 | Human Coordination lab | `examples/human-coordination-e2e` | Deterministic in-process Mac/CI scenario with self-limiting evidence |
 | Interoperability evidence | `interop/draft06-v2` | Independent Python verification of fixed v2 fixtures |
-| Formal evidence | `formal` | ProVerif/TLA+ models and implementation mapping |
+| Formal evidence | [`formal`](formal/README.md) | Quint, Tamarin, ProVerif and TLA+ models and implementation mapping |
 
 ## Verification
 
