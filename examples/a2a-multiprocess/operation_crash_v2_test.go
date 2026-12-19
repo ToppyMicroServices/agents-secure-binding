@@ -30,17 +30,18 @@ func TestOperationSessionV2CrashAtDispatch(t *testing.T) {
 		RequestDigest: "sha256:" + strings.Repeat("2", 64),
 	}
 	line := op.OperationID + " " + op.RequestDigest + "\n"
-	ctx := context.Background()
-	open := func(t *testing.T, path string) (*operationjournal.FileStore, *operationSessionV2) {
+	open := func(t *testing.T, path string) *operationjournal.FileStore {
 		t.Helper()
 		store, err := operationjournal.OpenFileStore(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return store, newOperationSessionV2(ctx, newOperationAcceptanceTestClient(t, store), op)
+		return store
 	}
+	ctx := t.Context()
 	if point := os.Getenv(marker); point != "" {
-		_, session := open(t, journal)
+		store := open(t, journal)
+		session := newOperationSessionV2(ctx, newOperationAcceptanceTestClient(t, store), op)
 		deadline := time.Now().Add(time.Minute)
 		if err := session.MarkUsed(testReplayKeyV2("first"), deadline); err != nil {
 			t.Fatal(err)
@@ -85,7 +86,8 @@ func TestOperationSessionV2CrashAtDispatch(t *testing.T) {
 			if !errors.As(err, &status) || status.ExitCode() != stopped {
 				t.Fatalf("expected child exit %d, got %v: %s", stopped, err, out)
 			}
-			store, retry := open(t, filepath.Join(dir, journal))
+			store := open(t, filepath.Join(dir, journal))
+			retry := newOperationSessionV2(ctx, newOperationAcceptanceTestClient(t, store), op)
 			checkOutcome := func() {
 				t.Helper()
 				record, err := store.Lookup(ctx, op.OperationID, op.RequestDigest)

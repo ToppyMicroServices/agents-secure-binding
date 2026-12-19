@@ -361,8 +361,10 @@ func newDraft10Route(t *testing.T) *draft10RouteFixture {
 		ReserveBoth: gatewayroute.SequentialReservations(f.cache.MarkUsed),
 	}
 	signer := func(opts *JWTVerifyOptions, issuer, kid string, key ed25519.PrivateKey, claims jwt.MapClaims) func(*testing.T) string {
-		*opts = JWTVerifyOptions{ExpectedIssuer: issuer, ExpectedAudience: e.Audience, ValidMethods: []string{"EdDSA"},
-			LocalKeys: []LocalKey{{KeyID: kid, Key: key.Public()}}, Now: now}
+		*opts = JWTVerifyOptions{
+			ExpectedIssuer: issuer, ExpectedAudience: e.Audience, ValidMethods: []string{"EdDSA"},
+			LocalKeys: []LocalKey{{KeyID: kid, Key: key.Public()}}, Now: now,
+		}
 		return func(t *testing.T) string {
 			t.Helper()
 			token := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims)

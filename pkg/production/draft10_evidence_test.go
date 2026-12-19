@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+const (
+	producer                 = "verifier:1"
+	draft10TestHumanApprover = "human:alice"
+)
+
 type draft10EvidenceCase struct {
 	now   time.Time
 	scope Draft10Scope
@@ -65,6 +70,7 @@ func TestDraft10Case13RuntimeEnforcement(t *testing.T) {
 }
 
 func TestDraft10Case14PredictionUpdates(t *testing.T) {
+	const runID = "run:7"
 	c := newDraft10EvidenceCase()
 	c.r = Draft10Requirements{
 		ModelUse: Draft10Prediction, StartingState: "checkpoint:A",
@@ -74,7 +80,7 @@ func TestDraft10Case14PredictionUpdates(t *testing.T) {
 		t.Fatal("reliance on predictions requires attestation")
 	}
 	c.e.StartingState = c.r.StartingState
-	c.e.PredictionID, c.e.RunID, c.e.PredictionRunID = "prediction:17", "run:7", "run:7"
+	c.e.PredictionID, c.e.RunID, c.e.PredictionRunID = "prediction:17", runID, runID
 	c.check(t, false) // Prediction is linked to a run, appraisal covers only the checkpoint.
 	c.e.UpdateRule, c.e.RuntimeEnforced = c.r.UpdateRule, true
 	c.check(t, false) // Prospective enforcement alone cannot establish the actual updates.
@@ -82,7 +88,7 @@ func TestDraft10Case14PredictionUpdates(t *testing.T) {
 	c.check(t, true)
 	c.e.PredictionRunID = "run:8"
 	c.check(t, false)
-	c.e.PredictionRunID, c.e.PredictionID = "run:7", "prediction:18"
+	c.e.PredictionRunID, c.e.PredictionID = runID, "prediction:18"
 	c.check(t, false)
 }
 
@@ -117,7 +123,7 @@ func TestDraft10Case23InheritedCondition(t *testing.T) {
 
 func TestDraft10Case25ExternalPrerequisite(t *testing.T) {
 	c := newDraft10EvidenceCase()
-	c.r.ExternalProducer, c.r.Prerequisites = "verifier:1", []string{"eligibility", "review"}
+	c.r.ExternalProducer, c.r.Prerequisites = producer, []string{"eligibility", "review"}
 	c.e.ExternalProducer, c.e.ExternalVerified = c.r.ExternalProducer, true
 	c.e.Prerequisites = map[string]bool{"eligibility": true}
 	c.check(t, false) // External success, required review unresolved.
@@ -136,7 +142,7 @@ func TestDraft10Case25ExternalPrerequisite(t *testing.T) {
 
 func TestDraft10Case26HumanApproval(t *testing.T) {
 	c := newDraft10EvidenceCase()
-	c.r.HumanApprover = "human:alice"
+	c.r.HumanApprover = draft10TestHumanApprover
 	if c.r.requiresAttestation() {
 		t.Fatal("human approval alone does not select a model policy")
 	}
@@ -174,7 +180,7 @@ func TestDraft10EvidenceScopeAndExpiry(t *testing.T) {
 	if exp, err := c.r.check(t.Context(), c.scope, nil, c.now); err != nil || !exp.IsZero() {
 		t.Fatalf("optional evidence changed deadline: %v, %v", exp, err)
 	}
-	c.r.HumanApprover, c.e.ApprovedBy = "human:alice", "human:alice"
+	c.r.HumanApprover, c.e.ApprovedBy = draft10TestHumanApprover, draft10TestHumanApprover
 	if exp, err := c.r.check(t.Context(), c.scope, nil, c.now); !errors.Is(err, ErrDraft10Evidence) || !exp.IsZero() {
 		t.Fatalf("missing required verifier: %v, %v", exp, err)
 	}
@@ -202,14 +208,14 @@ func TestDraft10EvidenceScopeAndExpiry(t *testing.T) {
 
 func TestDraft10EvidenceCombinedPolicy(t *testing.T) {
 	c := newDraft10EvidenceCase()
-	c.r.HumanApprover, c.e.ApprovedBy = "human:alice", "human:alice"
+	c.r.HumanApprover, c.e.ApprovedBy = draft10TestHumanApprover, draft10TestHumanApprover
 	c.r.ParentGrantHash, c.e.ParentGrantHash = testHash("parent"), testHash("parent")
 	c.e.DerivedGrantVerified = true
 	c.r.Prerequisites = []string{"review"}
 	c.e.Prerequisites = map[string]bool{"review": true}
 	c.e.ExternalVerified = true
 	c.check(t, false) // No local producer selected.
-	c.r.ExternalProducer, c.e.ExternalProducer = "verifier:1", "verifier:1"
+	c.r.ExternalProducer, c.e.ExternalProducer = producer, producer
 	c.check(t, true)
 	c.e.DerivedGrantVerified = false
 	c.check(t, false)

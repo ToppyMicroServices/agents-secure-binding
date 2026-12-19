@@ -71,10 +71,14 @@ func runSQLiteGatewayDelegation(t *testing.T, fixture delegationFixture) {
 	store := open()
 	const human, gateway, reviewer = "human:alice", "gateway:1", "agent:reviewer"
 	for _, p := range []taskcoord.Participant{
-		{Schema: taskcoord.ParticipantSchemaV1, ParticipantID: human, IdentityRef: "urn:identity:alice",
-			Kind: taskcoord.ParticipantHuman, Status: taskcoord.ParticipantActive, MayDelegate: true, RegisteredAt: now.Add(-time.Hour)},
-		{Schema: taskcoord.ParticipantSchemaV1, ParticipantID: reviewer, IdentityRef: "urn:identity:reviewer",
-			Kind: taskcoord.ParticipantAgent, Status: taskcoord.ParticipantActive, RegisteredAt: now.Add(-time.Hour)},
+		{
+			Schema: taskcoord.ParticipantSchemaV1, ParticipantID: human, IdentityRef: "urn:identity:alice",
+			Kind: taskcoord.ParticipantHuman, Status: taskcoord.ParticipantActive, MayDelegate: true, RegisteredAt: now.Add(-time.Hour),
+		},
+		{
+			Schema: taskcoord.ParticipantSchemaV1, ParticipantID: reviewer, IdentityRef: "urn:identity:reviewer",
+			Kind: taskcoord.ParticipantAgent, Status: taskcoord.ParticipantActive, RegisteredAt: now.Add(-time.Hour),
+		},
 	} {
 		if err := store.RegisterParticipant(ctx, p); err != nil {
 			t.Fatal(err)

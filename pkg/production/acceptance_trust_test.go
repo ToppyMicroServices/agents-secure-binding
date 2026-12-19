@@ -20,7 +20,6 @@ import (
 // The first view approves an honest fixture. The source changes only once
 // the replay mark is present. Restoring trust must not undo that mark.
 func TestProductionProfilesRefreshTrustAfterCommit(t *testing.T) {
-	const softwareProfile = "software-only"
 	replacement, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +95,8 @@ func TestProductionProfilesRefreshTrustAfterCommit(t *testing.T) {
 	}
 }
 
+const softwareProfile = "software-only"
+
 func TestProfileRefreshesAttestationKeyAfterCommit(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -122,14 +123,14 @@ func TestProfileRefreshesAttestationKeyAfterCommit(t *testing.T) {
 // Match Tamarin's notice_after_own_read and Quint's noticeAfterReadTest.
 // The Agent snapshot delivers the Manager update between the final reads.
 func TestManagerNoticeAfterOwnRead(t *testing.T) {
-	for _, mode := range []string{"attested", "software-only"} {
+	for _, mode := range []string{"attested", softwareProfile} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			software := newSoftwareOnlyFixture(t)
 			base := software.base
 			manager, agent := &base.profile.GrantAuthority, &base.profile.BindingAuthority
 			verify := func() (AcceptedIdentity, error) { return base.profile.Verify(ctx, base.request) }
-			if mode == "software-only" {
+			if mode == softwareProfile {
 				manager, agent = &software.profile.GrantAuthority, &software.profile.BindingAuthority
 				verify = func() (AcceptedIdentity, error) { return software.profile.Verify(ctx, software.request) }
 			}

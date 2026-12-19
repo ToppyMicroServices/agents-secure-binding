@@ -63,7 +63,7 @@ func TestVerifierRevocationVisibility(t *testing.T) {
 				verifyDenied(right, tc.want, 0)
 			} else {
 				got, err := right.Verify(ctx, f.request)
-				if err != nil || got.Agent != "change-agent-01" || !reflect.DeepEqual(reads, []int{0, 1}) || f.replay.count() != 1 {
+				if err != nil || got.Agent != testChangeAgent || !reflect.DeepEqual(reads, []int{0, 1}) || f.replay.count() != 1 {
 					t.Fatalf("lagging snapshot: err=%v marks at reads=%v marks=%d", err, reads, f.replay.count())
 				}
 				marks = 1

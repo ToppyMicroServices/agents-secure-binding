@@ -175,8 +175,8 @@ func (f *refundFixture) submit(t *testing.T, req a2aSendMessageRequest, proof re
 	if err != nil {
 		return err
 	}
-	result, err := session.executeOnce(t.Context(), verified.Accepted.Expiry, time.Now, func(context.Context) (operationResultV2, error) {
-		f.checkRecord(t, op, operationjournal.StateRunning)
+	result, err := session.executeOnce(t.Context(), verified.Accepted.Expiry, time.Now, func(ctx context.Context) (operationResultV2, error) {
+		f.checkRecord(ctx, t, op, operationjournal.StateRunning)
 		f.payments = append(f.payments, req.Message.Parts[0].Text)
 		if replyErr != nil {
 			return operationResultV2{}, replyErr
@@ -189,9 +189,9 @@ func (f *refundFixture) submit(t *testing.T, req a2aSendMessageRequest, proof re
 	return err
 }
 
-func (f *refundFixture) checkRecord(t *testing.T, op operationjournal.Reservation, want operationjournal.State) operationjournal.Record {
+func (f *refundFixture) checkRecord(ctx context.Context, t *testing.T, op operationjournal.Reservation, want operationjournal.State) operationjournal.Record {
 	t.Helper()
-	record, err := f.Lookup(t.Context(), op.OperationID, op.RequestDigest)
+	record, err := f.Lookup(ctx, op.OperationID, op.RequestDigest)
 	if err != nil || record.State != want {
 		t.Fatalf("lookup = %+v, %v, want %s", record, err, want)
 	}
@@ -223,7 +223,7 @@ func TestDraft10Case18RefundOperationConflict(t *testing.T) {
 		t.Fatalf("initial operation: %v, attempts=%d", err, len(f.attempts))
 	}
 	first := f.attempts[0]
-	before := f.checkRecord(t, first.Operation, operationjournal.StateSucceeded)
+	before := f.checkRecord(t.Context(), t, first.Operation, operationjournal.StateSucceeded)
 	if err := f.submit(t, twenty, f.sign(t, twenty), nil); !errors.Is(err, operationjournal.ErrConflict) || len(f.attempts) != 2 {
 		t.Fatalf("expected journal conflict after valid verification, got %v, attempts=%d", err, len(f.attempts))
 	}
@@ -231,7 +231,7 @@ func TestDraft10Case18RefundOperationConflict(t *testing.T) {
 	if first.ReplayKey == second.ReplayKey || first.Operation.OperationID != second.Operation.OperationID || first.Operation.RequestDigest == second.Operation.RequestDigest {
 		t.Fatalf("expected fresh attempt with same ID and changed digest: %+v", f.attempts)
 	}
-	if f.checkRecord(t, first.Operation, operationjournal.StateSucceeded) != before || !slices.Equal(f.payments, []string{"10"}) {
+	if f.checkRecord(t.Context(), t, first.Operation, operationjournal.StateSucceeded) != before || !slices.Equal(f.payments, []string{"10"}) {
 		t.Fatalf("conflict changed the original record or payment: %v", f.payments)
 	}
 	other := refundRequest("B", "20")
@@ -248,7 +248,7 @@ func TestDraft10Case44RefundLostReply(t *testing.T) {
 		t.Fatalf("expected payment followed by lost reply, got %v, payments=%v", err, f.payments)
 	}
 	first := f.attempts[0]
-	before := f.checkRecord(t, first.Operation, operationjournal.StateIndeterminate)
+	before := f.checkRecord(t.Context(), t, first.Operation, operationjournal.StateIndeterminate)
 	err := f.submit(t, req, f.sign(t, req), nil)
 	var state *operationStateV2Error
 	if !errors.As(err, &state) || state.Record != before || len(f.attempts) != 2 {
@@ -258,7 +258,7 @@ func TestDraft10Case44RefundLostReply(t *testing.T) {
 	if second.ReplayKey == first.ReplayKey || second.Operation != first.Operation {
 		t.Fatalf("expected fresh attempt for identical operation: %+v", f.attempts)
 	}
-	if f.checkRecord(t, first.Operation, operationjournal.StateIndeterminate) != before || !slices.Equal(f.payments, []string{"10"}) {
+	if f.checkRecord(t.Context(), t, first.Operation, operationjournal.StateIndeterminate) != before || !slices.Equal(f.payments, []string{"10"}) {
 		t.Fatalf("retry changed unknown outcome or repeated payment: %v", f.payments)
 	}
 

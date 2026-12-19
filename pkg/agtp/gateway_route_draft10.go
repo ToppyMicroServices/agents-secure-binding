@@ -188,8 +188,10 @@ func VerifyDraft10GatewayRouteJWT(grantJWT, holderJWT, routeJWT string, operatio
 
 func (o Draft10GatewayOptions) validateLocalRoute() error {
 	e := o.Expected
-	for _, value := range []string{e.Issuer, e.Audience, e.RouteID, e.PolicyID, e.TaskID,
-		e.Tenant, e.AuthorityScope, e.TargetAgent, e.TargetWorkload, e.TargetAgentKeyThumbprint} {
+	for _, value := range []string{
+		e.Issuer, e.Audience, e.RouteID, e.PolicyID, e.TaskID,
+		e.Tenant, e.AuthorityScope, e.TargetAgent, e.TargetWorkload, e.TargetAgentKeyThumbprint,
+	} {
 		if strings.TrimSpace(value) == "" {
 			return gatewayroute.ErrMissingExpected
 		}

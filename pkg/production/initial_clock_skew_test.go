@@ -24,7 +24,7 @@ func TestProductionInitialFreshnessUsesEachAuthoritySkew(t *testing.T) {
 	for _, softwareOnly := range []bool{false, true} {
 		profileName := "attested"
 		if softwareOnly {
-			profileName = "software-only"
+			profileName = softwareProfile
 		}
 		for _, grantRole := range []bool{false, true} {
 			roleName := "binding"

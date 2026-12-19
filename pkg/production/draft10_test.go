@@ -140,6 +140,7 @@ func (f *direct10) sign(t *testing.T, id string) {
 	}
 	f.signBinding(t, id, b)
 }
+
 func (f *direct10) signBinding(t *testing.T, id string, b identitypolicy.BindingV2) {
 	t.Helper()
 	claims := jwt.MapClaims{
@@ -338,14 +339,15 @@ func (f *direct10) attachAppraisal(t *testing.T) {
 func TestDraft10DirectEvidence(t *testing.T) {
 	f := newDirect10(t)
 	f.p.Requirements = Draft10Requirements{
-		HumanApprover: "human:alice", ExternalProducer: "checker", Prerequisites: []string{"risk"},
+		HumanApprover: draft10TestHumanApprover, ExternalProducer: "checker", Prerequisites: []string{"risk"},
 		ModelUse: Draft10Invocation, StartingState: "model:A", UpdateRule: "rule:1", RequireCurrentGeneration: true,
 	}
 	f.reject(t, ErrMissingAttestationPolicy, 0)
 	f.attachAppraisal(t)
 	f.reject(t, ErrDraft10Evidence, 0)
 	expiry := f.now.Add(9 * time.Second)
-	e := Draft10Evidence{ExpiresAt: expiry, StartingState: "model:A", ExternalProducer: "checker", ExternalVerified: true,
+	e := Draft10Evidence{
+		ExpiresAt: expiry, StartingState: "model:A", ExternalProducer: "checker", ExternalVerified: true,
 		ChallengeGeneration: 1, AppraisalGeneration: 1, CurrentGeneration: 1,
 	}
 	f.p.VerifyEvidence = func(_ context.Context, scope Draft10Scope) (Draft10Evidence, error) {
@@ -357,7 +359,7 @@ func TestDraft10DirectEvidence(t *testing.T) {
 		return result, nil
 	}
 	f.reject(t, ErrDraft10Evidence, 0) // missing human approval
-	e.ApprovedBy = "human:alice"
+	e.ApprovedBy = draft10TestHumanApprover
 	f.reject(t, ErrDraft10Evidence, 0) // unresolved prerequisite
 	e.Prerequisites = map[string]bool{"risk": true}
 	f.reject(t, ErrDraft10Evidence, 0) // checkpoint alone
@@ -423,7 +425,8 @@ func TestDraft10LateChecks(t *testing.T) {
 }
 
 func TestDraft10ReleaseBoundaries(t *testing.T) {
-	for _, limit := range []string{"nonce", "challenge", "status", "policy", "endpoint"} {
+	const statusLimit = "status"
+	for _, limit := range []string{"nonce", "challenge", statusLimit, "policy", "endpoint"} {
 		for _, delta := range []time.Duration{-1, 0, 1} {
 			t.Run(limit+"/"+delta.String(), func(t *testing.T) {
 				f := newDirect10(t)
@@ -438,7 +441,7 @@ func TestDraft10ReleaseBoundaries(t *testing.T) {
 					f.r.NonceExpiresAt = cutoff
 				case "challenge":
 					f.r.Freshness.EvidenceChallengeExpiresAt = cutoff
-				case "status":
+				case statusLimit:
 					f.p.Grant.MaxStatusAge = 10 * time.Second
 				case "policy":
 					f.r.Freshness.LocalPolicyExpiresAt = cutoff
@@ -451,13 +454,13 @@ func TestDraft10ReleaseBoundaries(t *testing.T) {
 					wantRetention = f.now.Add(81 * time.Second)
 				}
 				switch {
-				case limit == "status" && delta > 0:
+				case limit == statusLimit && delta > 0:
 					f.reject(t, ErrDraft10StaleStatus, 1)
-				case limit != "status" && delta >= 0:
+				case limit != statusLimit && delta >= 0:
 					f.reject(t, identitypolicy.ErrExpiredAssertion, 1)
 				default:
 					a := f.accept(t)
-					if !a.ReplayCommit.RetainUntil.Equal(wantRetention) || (limit != "status" && !a.Expiry.Equal(cutoff)) {
+					if !a.ReplayCommit.RetainUntil.Equal(wantRetention) || (limit != statusLimit && !a.Expiry.Equal(cutoff)) {
 						t.Fatal("unexpected deadline")
 					}
 				}
@@ -472,8 +475,9 @@ func TestDraft10ReleaseBoundaries(t *testing.T) {
 }
 
 func TestDraft10DerivedGrantAtRelease(t *testing.T) {
-	f := newDirect10WithGrant(t, func(g jwt.MapClaims) { g["delegation_id"] = "child:1" })
-	f.p.Policy.Expected.DelegationID = "child:1"
+	const childID = "child:1"
+	f := newDirect10WithGrant(t, func(g jwt.MapClaims) { g["delegation_id"] = childID })
+	f.p.Policy.Expected.DelegationID = childID
 	f.reject(t, ErrDraft10Evidence, 0)
 	parent := testHash("authenticated-parent")
 	f.p.Requirements = Draft10Requirements{ParentTaskRef: "parent:1", ParentGrantHash: parent, InheritedConditions: []string{"redaction"}}
@@ -488,7 +492,7 @@ func TestDraft10DerivedGrantAtRelease(t *testing.T) {
 	f.reject(t, ErrDraft10Evidence, 0)
 	e.InheritedConditions = []string{"redaction"}
 	a := f.accept(t)
-	if a.AcceptedDelegation == nil || a.AcceptedDelegation.DelegationID != "child:1" {
+	if a.AcceptedDelegation == nil || a.AcceptedDelegation.DelegationID != childID {
 		t.Fatal("missing verified child")
 	}
 }

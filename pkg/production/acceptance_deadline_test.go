@@ -25,7 +25,7 @@ func TestProductionProfilesRecheckAcceptanceDeadline(t *testing.T) {
 	for _, softwareOnly := range []bool{false, true} {
 		name := "attested"
 		if softwareOnly {
-			name = "software-only"
+			name = softwareProfile
 		}
 		t.Run(name, func(t *testing.T) {
 			for _, stage := range []string{"trust lookup", "replay commit", "trust refresh"} {
