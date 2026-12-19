@@ -84,6 +84,26 @@ selects the promoted node explicitly after Sentinel election, so it does not
 qualify stable-endpoint convergence, Sentinel client discovery, network
 partitions, host loss, or a managed provider SLA.
 
+### Two successive elections
+
+Use an isolated Docker host and the same dependencies as the first gate.
+
+```sh
+ASB_SECOND_FAILOVER=1 ASB_FAILOVER_ARTIFACT_DIR=/secure/asb-two-elections \
+  ./scripts/redis-sentinel-failover.sh
+```
+
+This option keeps the first failed primary offline and stops the promoted
+primary after the second confirmed insertion. The last node must be promoted
+and reject both duplicates. An unrelated fresh insertion must fail confirmation
+with zero of one required replica acknowledgements. That failure leaves the
+write outcome uncertain. Never infer absence from the failed confirmation.
+
+This exercises two elections after ordinary replication. The
+[recovery model](../formal/tla/ReplayRecovery.md) explores repeated partitions
+and stale restores under a separate, stronger quorum contract. Redis
+`WAIT` alone does not implement those guarantees.
+
 ### Selected deployment gate
 
 Run both phases from a host that can reach the private endpoint. Supply ACL

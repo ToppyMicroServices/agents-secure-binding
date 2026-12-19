@@ -118,3 +118,55 @@ func TestProfileRefreshesAttestationKeyAfterCommit(t *testing.T) {
 		t.Fatalf("retry error = %v, want replay rejection with no identity", err)
 	}
 }
+
+// Match Tamarin's notice_after_own_read and Quint's noticeAfterReadTest.
+// The Agent snapshot delivers the Manager update between the final reads.
+func TestManagerNoticeAfterOwnRead(t *testing.T) {
+	for _, mode := range []string{"attested", "software-only"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			software := newSoftwareOnlyFixture(t)
+			base := software.base
+			manager, agent := &base.profile.GrantAuthority, &base.profile.BindingAuthority
+			verify := func() (AcceptedIdentity, error) { return base.profile.Verify(ctx, base.request) }
+			if mode == "software-only" {
+				manager, agent = &software.profile.GrantAuthority, &software.profile.BindingAuthority
+				verify = func() (AcceptedIdentity, error) { return software.profile.Verify(ctx, software.request) }
+			}
+			originalManager, originalAgent := manager.TrustSource, agent.TrustSource
+			var refreshed, disabled bool
+			manager.TrustSource = trustSourceFunc(func(ctx context.Context) (TrustSnapshot, error) {
+				snapshot, err := originalManager.Snapshot(ctx)
+				if disabled {
+					snapshot.DisabledKeyIDs = []string{testManagerKeyID}
+				} else if base.replay.count() == 1 {
+					refreshed = true
+				}
+				return snapshot, err
+			})
+			agent.TrustSource = trustSourceFunc(func(ctx context.Context) (TrustSnapshot, error) {
+				if base.replay.count() == 1 {
+					if !refreshed {
+						t.Fatal("Agent refreshed before Manager")
+					}
+					disabled = true
+				}
+				return originalAgent.Snapshot(ctx)
+			})
+			got, err := verify()
+			if err != nil || got.Agent == "" || !disabled || base.replay.count() != 1 {
+				t.Fatalf("in-flight decision: err=%v, disabled=%t, marks=%d", err, disabled, base.replay.count())
+			}
+			// The next verification sees the disabled key before the replay check.
+			got, err = verify()
+			if !errors.Is(err, clients.ErrDisabledKeyID) || !reflect.DeepEqual(got, AcceptedIdentity{}) || base.replay.count() != 1 {
+				t.Fatalf("subsequent verification: err=%v, marks=%d", err, base.replay.count())
+			}
+			manager.TrustSource = originalManager
+			got, err = verify()
+			if !errors.Is(err, identitypolicy.ErrReplayDetected) || !reflect.DeepEqual(got, AcceptedIdentity{}) {
+				t.Fatalf("restored trust: expected replay rejection, got %v", err)
+			}
+		})
+	}
+}

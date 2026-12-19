@@ -522,12 +522,7 @@ func (s *Ingress) applyOperation(ctx context.Context, store taskcoord.Store, pro
 			if decision.Outcome != policydecision.Permit {
 				return decision, nil
 			}
-			verified := decision.Verified
-			if verified.Validate() != nil ||
-				verified.DecisionID != request.DecisionID || verified.ParentAssignmentID != current.AssignmentID ||
-				verified.ChildAssignmentID != request.ChildAssignmentID || verified.FromParticipantID != current.ParticipantID ||
-				verified.ToParticipantID != request.TargetParticipantID || verified.ParentAuthorityDigest != current.AuthorityDigest ||
-				verified.ChildAuthorityDigest != request.AuthorityDigest || verified.VerifiedAt.After(at) {
+			if !delegationMatches(decision.Verified, current, request, at) {
 				return DelegationDecision{}, errOperationAuthorization
 			}
 			return decision, nil

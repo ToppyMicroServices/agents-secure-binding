@@ -33,6 +33,9 @@ work_dir="$(mktemp -d "${TMPDIR:-/tmp}/asb-redis-failover.XXXXXX")"
 runtime_dir="$work_dir/runtime"
 private_dir="$work_dir/private"
 mkdir -p "$runtime_dir" "$private_dir"
+# The container's Redis user must traverse the bind mount even with umask
+# 0077. Its parent remains private and the CA key stays outside the mount.
+chmod 0711 "$runtime_dir"
 state_file="$private_dir/replay-state.json"
 post_failover_state_file="$private_dir/post-failover-state.json"
 
@@ -380,6 +383,35 @@ go run ./cmd/redis-failover-redteam \
   --operation-timeout 5s \
   --ttl 15m
 
+second_result="Not requested"
+if [[ "${ASB_SECOND_FAILOVER:-0}" == 1 ]]; then
+  # Both earlier writes have passed WAIT. Leave the two stopped primaries
+  # offline and check what the last promoted node can still guarantee.
+  survivor="$replica_one"
+  if [[ "$new_primary" == "$replica_one" ]]; then
+    survivor="$replica_two"
+  fi
+  echo "Stopping the promoted primary for a second Sentinel election"
+  timeout --signal=KILL 20s docker stop --time 5 "$new_primary" >/dev/null
+  wait_until "promotion of the last replica" is_master "$survivor"
+  wait_until "no remaining replicas" replicas_connected "$survivor" 0
+  survivor_port="$(docker port "$survivor" 6379/tcp | sed -n '1s/.*://p')"
+  check_survivor() {
+    go run ./cmd/redis-failover-redteam \
+      --phase "$1" --state-file "$2" --address "127.0.0.1:${survivor_port}" \
+      --server-name redis.local --ca-file "$runtime_dir/ca.crt" \
+      --required-replicas 1 --replication-timeout 2s --operation-timeout 5s --ttl 15m
+  }
+  check_survivor verify "$state_file"
+  check_survivor verify "$post_failover_state_file"
+  if check_survivor seed "$private_dir/unconfirmed.json" >"$private_dir/seed.log" 2>&1 ||
+     ! grep -Fq 'redis replay replication acknowledgement failed: got 0, require 1' "$private_dir/seed.log"; then
+    echo "expected the fresh write to fail confirmation on the last node" >&2
+    exit 1
+  fi
+  second_result="$survivor rejected both duplicates and withheld confirmation of a fresh write (0 of 1 required replica acknowledgements)"
+fi
+
 cat >"$artifact_dir/report.md" <<EOF
 # Redis Sentinel failover evidence
 
@@ -397,6 +429,7 @@ cat >"$artifact_dir/report.md" <<EOF
 - Replay-key SHA-256: \`$replay_key_sha256\`
 - Post-failover result: the original replay remained rejected after ASB process restart
 - Promoted-primary result: a fresh replay insert received one replica acknowledgement
+- Second election: $second_result
 
 This is reproducible self-operated Redis Sentinel evidence. It is not evidence
 for a managed provider's endpoint convergence, persistence contract, or SLA.

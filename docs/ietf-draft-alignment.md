@@ -6,6 +6,8 @@ profile across the Go module migration to `/v2`. [`draft06-v2`](draft06-a2a-prof
 remains an experimental profile name. Neither profile claims full conformance
 to these drafts.
 
+See the [local -10 proposal](../drafts/README.md) for suggested changes to the public text and the corresponding model checks. The [Go verification notes](../drafts/GO_CONFORMANCE.md) cover the opt-in draft-10 profiles and all 44 rejection cases.
+
 ## Which text to use
 
 [SBAIP-09](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09) and [Agent-Human Interaction-02](https://datatracker.ietf.org/doc/html/draft-okutomi-agent-human-interaction-02)
@@ -29,7 +31,7 @@ the document link alongside each section number or test ID.
 | Section 20, minimum authority | Public [Sections 6 and 15](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-15) separate the target and effective authorization. ASB's least-privilege execution Preview has additional application-specific obligations. |
 | Sections 21–22, Human | Use the separate Human-02 draft. [Section 9](https://datatracker.ietf.org/doc/html/draft-okutomi-agent-human-interaction-02#section-9) reports experiments on [6e6acd55](https://github.com/ToppyMicroServices/agents-secure-binding/commit/6e6acd55f3ae6f2b41a9cfb724ca5bdb60e70e83) with explicit limits. |
 | Sections 24–25, telemetry and admission | Public [Section 19](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-19) covers privacy and logging. Section 20 covers caching, replay and recovery. [O08 and O09](o08-o09-application-evidence.md) have executable checks for a synthetic application boundary and the Linux S3 Preview. External effects, site access controls and forwarding still need deployment evidence. |
-| Appendix B, 24 C, 9 O and 9 H checks | Public [Appendix B](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#appendix-B) instead gives a non-normative context vector. Those 42 identifiers are local review items, not publicly registered conformance tests. |
+| Appendix B, 24 C, 9 O, 9 H and 6 M checks | Public [Appendix B](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#appendix-B) instead gives a non-normative context vector. The 48 identifiers belong to the earlier proposal. The M01–M06 cases address verified minimum authority. Public §15.2 lists 31 rejection cases for supported features. |
 
 ## Public SBAIP-09 comparison
 

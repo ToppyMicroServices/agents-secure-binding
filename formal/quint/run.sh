@@ -26,10 +26,14 @@ quint typecheck "$spec"
 quint test "$spec" --backend=typescript
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
     --invariants confirmedBeforeReturn noOrphanWait retainedMarks singleUseIfRetained \
-        noReturnAfterDisable noAckLossWithBothReplicas
+        readBeforeReturn noClearAfterDisable noAckLossWithBothReplicas
 
 # Check both the qualified failover and the boundary of the guarantee.
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'required == 1 and primary == 1 and accepted == Set(1) and marks.get(1) == 1 and marks.get(2) == 0 and phase.get(2) == "duplicate"'
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'required == 1 and accepted == Set(1) and history.lost == Set(1) and marks.get(primary) == 0'
+
+# A Manager update can arrive after its final read and before release.
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'required == 1 and primary == 0 and trust == "disabled" and history.atDisable == Set(1) and history.returnedAtDisable == Set() and accepted == Set(1)'

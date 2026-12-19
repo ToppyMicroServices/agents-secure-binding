@@ -35,6 +35,9 @@ discovery client and do not create a zero-loss replication guarantee.
 The following remain experimental or outside the supported product API:
 
 - draft-06-inspired v2 entrypoints and types;
+- [draft-10 verification](../drafts/GO_CONFORMANCE.md), including
+  `production.Draft10Profile`, the replay and status adapters, the operation
+  context encoder, and the routed and delegation verifiers;
 - `pkg/agtp`, gateway-route, cache, and diversion-policy adapters;
 - Human Coordination packages and profiles, including `pkg/taskcoord`,
   `pkg/actionlifecycle`, `pkg/humanrelay`, and their binding packages;

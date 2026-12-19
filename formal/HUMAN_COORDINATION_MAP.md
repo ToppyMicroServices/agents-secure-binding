@@ -24,6 +24,24 @@ These requirement links are aspect-level where stated. The model does not
 cover certificate validation, expiry, HTTP methods, one-execute-attempt state,
 or endpoint reachability.
 
+## Tamarin and TLA+ Human, routing gateway and delegation
+
+[Routed Human delegation](tamarin/README.md#routed-human-delegation) checks
+that a recorded delegation has matching grant, Actor and router evidence
+and an exact independent permit. Transport supplies the authenticated hop
+pairing. This symbolic theory fixes two candidate scopes and one permitted
+scope. The current runtime does not combine the two hops.
+
+[CoordinationChain](tla/CoordinationChain.md) composes the two authenticated
+hops with Human attribution, constrained delegation, durable recording and
+authorized recovery. ASB-HC-CORE-001, ASB-HC-CORE-003 and ASB-HC-CORE-005
+supply the role and delegation requirements. The
+[SQLite test](../pkg/taskcoord/asbbinding/delegation_chain_test.go) observes
+a Human-facing gateway through the committed outbox. A separate routing
+gateway, atomic reservations for both hops, and the semantics of delegated
+rights are extra assumptions in the model. Neither the local tests nor the
+symbolic Human ingress queries establish this complete composition in Go.
+
 ## TLA+ Human ingress commit and retry
 
 `tla/HumanIngressCommitRetry.tla` starts after proof verification. It keeps the
@@ -111,11 +129,16 @@ repository's tests and deployment qualification remain separate evidence.
 
 ```sh
 sh formal/proverif/run_human_ingress.sh
+formal/tamarin/run.sh
 
 TLA2TOOLS_JAR=/path/to/verified/tla2tools.jar \
   JAVA_BIN=/path/to/java \
   sh formal/tla/run_human.sh
+TLA2TOOLS_JAR=/path/to/verified/tla2tools.jar sh formal/tla/run_boundaries.sh
 ```
 
-See `proverif/HUMAN_INGRESS_RESULTS.md` and `tla/HUMAN_RESULTS.md` for the
-recorded toolchains, finite bounds, state counts, and results.
+See the [ingress](proverif/HUMAN_INGRESS_RESULTS.md),
+[ingress and relay state machines](tla/HUMAN_RESULTS.md),
+[two-hop provenance](tamarin/README.md#routed-human-delegation) and
+[delegation](tla/CoordinationChain.md) results for the corresponding
+toolchains and assumptions.

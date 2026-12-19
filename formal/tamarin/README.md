@@ -1,4 +1,4 @@
-# Direct acceptance in Tamarin
+# Direct acceptance and routed delegation in Tamarin
 
 The [original theory](direct_acceptance.spthy) covers the direct acceptance order in
 [SSOT §§10, 12, 17 and 22](../../docs/SSOT.md). It originated with draft PR #109 at
@@ -9,11 +9,17 @@ uses Section 18 for deployment topologies. This theory supplies no Go
 refinement, wire-format or public-draft conformance proof.
 
 One honest issuer and holder are modeled per verifier namespace. Each namespace
-uses a fixed scope and trusted static expected contexts. Setup supplies the
-authenticated association between a symbolic fresh channel and its exporter.
-The exporter term is public in this abstraction. The signed binding covers
-the exact grant hash, that channel, nonce and the abstract task/target/request
-tuple. The network may reorder and duplicate messages. Signatures and hashes
+uses a fixed scope and trusted static expected contexts. Setup pairs a fresh channel with an authenticated
+public handle. The event argument `e` identifies this handle. Following
+[public §13.2](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-13.2),
+the proof covers the hash of `ekm(handle, label, context)`. This free
+constructor models dependence on the inputs. Role, interaction, protocol
+and label are fixed, the namespace represents the audience, and the
+attempt field is empty. The context includes the grant hash, abstract
+task/target/request tuple and nonce. The two-task witness observes distinct
+symbolic outputs on the same handle. This assumes symbolic separation and
+makes no claim about real output collisions or secrecy.
+The network may reorder and duplicate messages. Signatures and hashes
 are symbolic, and issuer and holder keys are distinct and uncompromised.
 The grant has a fixed scope. Task-specific authority is outside this model.
 Argument encoding, TLS/PKI, key compromise, scope-set computation,
@@ -35,9 +41,10 @@ formal/tamarin/run.sh
 | `nonce_single_use_within_namespace` | Verified, 12 steps |
 | `honest_acceptance` | Witness found, 10 steps |
 | `concurrent_checks_before_commit` | Witness found, 16 steps |
-| `two_distinct_tasks_on_same_channel` | Witness found, 19 steps |
+| `two_distinct_tasks_on_same_channel` | Witness found, 23 steps |
 
-The challenge precedes holder signing. Two successful checks can precede one
+The challenge precedes holder signing. Every accepted binding has matching
+`ExportSigned` and `ExportObserved` values at the signing and checking events. Two successful checks can precede one
 commit. The linear `Unused` fact assumes atomic reservation, and a linear
 `Reserved` fact ties the return to that exact commit. A second task on the
 same channel can succeed with a fresh nonce and the same grant.
@@ -46,7 +53,7 @@ The runner checks the final summary for every expected lemma and quantifier.
 Missing, falsified or incomplete results fail the check. Step counts describe
 proof search with `--stop-on-trace=SEQDFS`. They do not bound protocol runs.
 The model SHA-256 is
-`af90d1acde5af9a20e8ed6ac32296a2660eff38ec0ecdefec07405d2f2c38ca2`.
+`e07b2fcc8568e63961cca988057ee30c0ca2f5716a7e033a64bd99be5496e115`.
 
 ## Production key exposure
 
@@ -95,7 +102,8 @@ selected. No successful refresh can follow a visible disablement of that key.
 
 The witnesses include denial on an update during commit for each role.
 They also show that an honestly signed request can complete before a notice
-or when a notice follows that role's last read. The reads are independent.
+or when a notice follows that role's last read. The latter witness requires that no role key was exposed in that admission.
+The reads are independent.
 There is no atomic global revocation boundary.
 
 The theory assumes an honest verifier, trusted local policy, a fixed grant
@@ -105,4 +113,53 @@ timestamps, cross-request key reuse, key rotation, transport compromise,
 hardware evidence, retries and election. [Quint](../quint/README.md#distributed-replay)
 checks the bounded election separately. Both models are non-normative.
 The theory SHA-256 is
-`7b173e851048eea0509a53d42a9ad5e013af2365e3f4aa1a7c4abe815944047f`.
+`6b7cd9594f9295de4b08965c199d483c6771e56b4f249e06f82b293bc3238fb7`.
+
+## Routed Human delegation
+
+[routed_delegation.spthy](routed_delegation.spthy) checks the origin of
+the authenticated inputs assumed by [CoordinationChain](../tla/CoordinationChain.md)
+for a single delegation. The relying party faces a routing gateway. Its
+upstream peer is a different gateway that asserts a request for Alice.
+A Manager grant allows the Actor to submit a specific request. A separate
+local decision permits delegating read authority to Bob.
+
+Each fresh verifier realm has independent unexposed Manager, Actor and router
+signing keys, one accepted parent revision and one candidate child. The
+environment may open unbounded attempts. It supplies an authenticated
+pairing of the two public channel handles and two fresh nonces per attempt.
+The request includes the parent, child, operation, responsible Human,
+target and rights. The Actor signs its own hop and the request. The router
+verifies that proof and signs a statement linking the observed proof and
+grant to its own hop. A public network transports the signed messages.
+The verifier checks all three signatures against its local state. The
+transaction consumes the parent revision and both reservations and records
+the original identities. Matching a trusted decision is mandatory.
+
+| Lemma | Tamarin 1.12.0 result |
+| --- | --- |
+| `delegation_has_both_hops` | Verified, 17 steps. Grant and challenges precede the Actor assertion. The router observes it before the relying party checks it and commits. |
+| `child_requires_exact_permit` | Verified, 5 steps. Every offer has prior permission for that parent, child, Human, recipient and scope. Only read is permitted. |
+| `one_child_per_parent_revision` | Verified, 24 steps. Every offer for a given realm and parent revision has the same commit point. |
+| `honest_delegation` | Witness found, 15 steps. A read delegation succeeds. |
+| `authenticated_expansion_reaches_policy` | Witness found, 12 steps. An expanded request with valid signed observations reaches the checked state. The independent decision excludes that scope. |
+
+Permission is persistent and can predate the grant and both channels.
+Only its precedence over the offer is proved. The expansion witness ends
+at verification. The explicit denial is a separate TLC observation. The
+revision is represented by the single parent input. Single-child uniqueness
+depends on its consumption and does not independently prove replay safety.
+Explicit revision numbers, event and decision identifiers, and permit age
+are absent from this theory. Alice has no signing key here.
+
+The policy is a fixed relation, with `read` and `read-plus-admin` as the
+two candidate scopes. This checks exact correspondence. Set inclusion and
+recovery are checked in TLC. The two models have different domains and
+no machine-checked refinement relation. A channel handle abstracts an
+authenticated transport observation. These results do not validate a TLS
+handshake, complete [route assertion](../../docs/gateway-routed-profile.md)
+claim map, credential rotation, compromised roles, durable storage,
+expiry, cross-realm delegation, recursive delegation or Human consent.
+The [Human profile](../../docs/asb-taskcoord-human-request-binding-v1.md)
+does not provide a two-hop runtime in this repository. The theory SHA-256 is
+`8a87d8100b3a97fe42abd56956420519642c4c477da65e21e470a1b00dd80f12`.

@@ -17,9 +17,13 @@ module DistributedReplay {
 
   // Observations never guard a transition. Confirmation requires a delivered
   // SET reply and, if configured, enough copies for the same connection's WAIT.
-  var history: { confirmed: Set[int], lost: Set[int], atDisable: Set[int] }
+  var history: { confirmed: Set[int], lost: Set[int], cleared: Set[int],
+                 atDisable: Set[int], returnedAtDisable: Set[int] }
 
   val accepted = attempts.filter(i => phase.get(i) == "accepted")
+  // The Manager is the observed role. Later checks are assumed to
+  // succeed. Record successful reads independently of the return phase.
+  val cleared = history.cleared
   val followers = replicas.exclude(Set(primary))
 
   action start(threshold: int): bool = all {
@@ -28,7 +32,8 @@ module DistributedReplay {
     marks' = nodes.mapBy(_ => 0),
     phase' = attempts.mapBy(_ => "new"),
     trust' = "trusted",
-    history' = { confirmed: Set(), lost: Set(), atDisable: Set() },
+    history' = { confirmed: Set(), lost: Set(), cleared: Set(),
+                 atDisable: Set(), returnedAtDisable: Set() },
   }
 
   action init = {
@@ -110,14 +115,23 @@ module DistributedReplay {
     trust != "disabled",
     trust' = "disabled",
     required' = required,
-    history' = { ...history, atDisable: accepted },
+    history' = { ...history, atDisable: cleared, returnedAtDisable: accepted },
     primary' = primary, marks' = marks, phase' = phase,
   }
 
-  // One role's final local read. Tamarin distinguishes the two reads.
-  action finish(i: int): bool = all {
+  // Final read of the Manager snapshot.
+  action readRole(i: int): bool = all {
     phase.get(i) == "reserved",
-    phase' = phase.set(i, if (trust == "disabled") "denied" else "accepted"),
+    phase' = phase.set(i, if (trust == "disabled") "denied" else "cleared"),
+    required' = required,
+    primary' = primary, marks' = marks, trust' = trust,
+    history' = if (trust == "disabled") history
+      else { ...history, cleared: cleared.union(Set(i)) },
+  }
+
+  action release(i: int): bool = all {
+    phase.get(i) == "cleared",
+    phase' = phase.set(i, "accepted"),
     required' = required,
     primary' = primary, marks' = marks, trust' = trust, history' = history,
   }
@@ -130,7 +144,7 @@ module DistributedReplay {
           insert(i, reply) },
         { nondet delivered = Bool.oneOf()
           waitReply(i, delivered) },
-        finish(i),
+        readRole(i), release(i),
       }
     },
     { nondet n = replicas.oneOf()
@@ -145,15 +159,16 @@ module DistributedReplay {
   val retainedMarks = history.confirmed.exclude(history.lost).forall(i => marks.get(primary) == i)
   val singleUseIfRetained = history.lost == Set() implies
     (history.confirmed.size() <= 1 and accepted.size() <= 1)
-  val noReturnAfterDisable = trust == "disabled" implies accepted == history.atDisable
+  val readBeforeReturn = accepted.subseteq(cleared) and cleared.subseteq(history.confirmed)
+  val noClearAfterDisable = trust == "disabled" implies cleared == history.atDisable
   val noAckLossWithBothReplicas = required == 2 implies history.lost == Set()
 
-  run setOnlyTest = start(0).then(prepare(1)).then(insert(1, "ok")).then(finish(1))
+  run setOnlyTest = start(0).then(prepare(1)).then(insert(1, "ok")).then(readRole(1)).then(release(1))
     .expect(accepted == Set(1) and marks.get(1) == 0 and marks.get(2) == 0)
 
   run bothCopiesTest = start(2).then(prepare(1)).then(insert(1, "ok"))
     .then(replicate(1)).then(replicate(2)).then(waitReply(1, true))
-    .then(promote(2)).then(finish(1)).then(prepare(2)).then(insert(2, "ok"))
+    .then(promote(2)).then(readRole(1)).then(release(1)).then(prepare(2)).then(insert(2, "ok"))
     .expect(accepted == Set(1) and marks.get(primary) == 1 and phase.get(2) == "duplicate")
 
   run reducedCapacityTest = start(2).then(promote(1)).then(prepare(1))
@@ -162,11 +177,11 @@ module DistributedReplay {
 
   run retainedPromotionTest = start(1).then(prepare(1)).then(prepare(2))
     .then(insert(1, "ok")).then(replicate(1)).then(waitReply(1, true))
-    .then(finish(1)).then(promote(1)).then(insert(2, "ok"))
+    .then(readRole(1)).then(release(1)).then(promote(1)).then(insert(2, "ok"))
     .expect(accepted == Set(1) and phase.get(2) == "duplicate" and history.lost == Set())
 
   run staleTargetTest = start(1).then(prepare(1)).then(insert(1, "ok"))
-    .then(replicate(1)).then(waitReply(1, true)).then(finish(1)).then(promote(2))
+    .then(replicate(1)).then(waitReply(1, true)).then(readRole(1)).then(release(1)).then(promote(2))
     .expect(history.lost == Set(1) and marks.get(primary) == 0)
 
   run shortWaitTest = start(1).then(prepare(1)).then(insert(1, "ok")).then(waitReply(1, true))
@@ -181,21 +196,26 @@ module DistributedReplay {
   run interruptedWaitTest = start(1).then(prepare(1)).then(insert(1, "ok")).then(promote(1))
     .expect(phase.get(1) == "disconnected" and history.confirmed == Set())
     .then(prepare(2)).then(insert(2, "ok")).then(replicate(2))
-    .then(waitReply(2, true)).then(finish(2)).expect(accepted == Set(2))
+    .then(waitReply(2, true)).then(readRole(2)).then(release(2)).expect(accepted == Set(2))
 
   run unavailableTest = start(1).then(prepare(1)).then(insert(1, "unavailable"))
     .expect(marks.get(primary) == 0 and phase.get(1) == "unavailable")
     .then(prepare(2)).then(insert(2, "ok")).then(replicate(1))
-    .then(waitReply(2, true)).then(finish(2)).expect(accepted == Set(2))
+    .then(waitReply(2, true)).then(readRole(2)).then(release(2)).expect(accepted == Set(2))
 
   run lostSetTest = start(1).then(prepare(1)).then(insert(1, "lost"))
     .then(prepare(2)).then(insert(2, "ok"))
     .expect(phase.get(1) == "disconnected" and phase.get(2) == "duplicate" and accepted == Set())
 
   run observedDisableTest = start(1).then(prepare(1)).then(insert(1, "ok"))
-    .then(expose).then(disable).then(replicate(1)).then(waitReply(1, true)).then(finish(1))
+    .then(expose).then(disable).then(replicate(1)).then(waitReply(1, true)).then(readRole(1))
     .expect(history.confirmed == Set(1) and phase.get(1) == "denied" and accepted == Set())
 
   run unobservedExposureTest = start(1).then(prepare(1)).then(expose).then(insert(1, "ok"))
-    .then(replicate(1)).then(waitReply(1, true)).then(finish(1)).expect(accepted == Set(1))
+    .then(replicate(1)).then(waitReply(1, true)).then(readRole(1)).then(release(1)).expect(accepted == Set(1))
+
+  run noticeAfterReadTest = start(1).then(prepare(1)).then(insert(1, "ok"))
+    .then(replicate(1)).then(waitReply(1, true)).then(readRole(1))
+    .then(disable).then(release(1))
+    .expect(accepted == Set(1) and history.returnedAtDisable == Set() and history.atDisable == Set(1))
 }

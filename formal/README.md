@@ -11,6 +11,8 @@ The models are deliberately separated by their relationship to the Go tree:
 - [Tamarin](tamarin/README.md) checks the origin of direct bindings and the
   order of challenge, proof, check, replay commit and acceptance. A separate
   theory checks conditional provenance when a role's signing key is exposed.
+  [Routed delegation](tamarin/README.md#routed-human-delegation) checks
+  both gateway roles and an independent permit before child creation.
 - `proverif/binding_acceptance.pv` models the current core binding acceptance
   contract at a symbolic protocol level. `MODEL_MAP.md` records the intended
   correspondence to current packages.
@@ -24,6 +26,10 @@ The models are deliberately separated by their relationship to the Go tree:
 - `tla/HumanIngressCommitRetry.tla` and `tla/HumanRelayDispatch.tla` are finite
   target contracts for unknown Human-ingress outcomes and relay
   dispatch/reconciliation. Production adapters do not yet refine them.
+- [Additional TLC checks](tla/README.md#distributed-state-and-coordination) cover
+  replay recovery, revocation visibility, external effects and delegated
+  operations through two gateway roles. Each has explicit controls for
+  reachability or assumptions that affect the result.
 
 Passing a model proves only the queries or invariants stated in that model
 under its assumptions. It does not prove TLS, X.509, JWT parsing, filesystem
@@ -49,6 +55,7 @@ sh formal/proverif/run.sh
 sh formal/proverif/run_human_ingress.sh
 TLA2TOOLS_JAR=/path/to/tla2tools.jar sh formal/tla/run.sh
 TLA2TOOLS_JAR=/path/to/tla2tools.jar sh formal/tla/run_human.sh
+TLA2TOOLS_JAR=/path/to/tla2tools.jar sh formal/tla/run_boundaries.sh
 sh interop/direct-v1/check-releases.sh
 GOWORK=off go test -race -count=1 ./pkg/clients -run '^TestVerifySessionIdentityJWTV2'
 GOWORK=off go test -race -count=1 ./pkg/production ./examples/protected-change-consumer

@@ -12,8 +12,10 @@ on:
       - "docs/asb-taskcoord-human-request-binding-v1.md"
       - "docs/agent-to-human-relay-v1.md"
       - "pkg/humanrelay/**"
-      - "pkg/taskcoord/asbbinding/**"
-      - "pkg/taskcoord/sqlitestore/**"
+      - "pkg/taskcoord/**"
+      - "pkg/agtp/gatewayroute/**"
+      - "pkg/operationjournal/**"
+      - "examples/a2a-multiprocess/operation*.go"
       - "docs/draft06-a2a-profile.md"
       - "docs/production-deployment-profile.md"
       - "docs/redis-failover-runbook.md"
@@ -31,8 +33,10 @@ on:
       - "docs/asb-taskcoord-human-request-binding-v1.md"
       - "docs/agent-to-human-relay-v1.md"
       - "pkg/humanrelay/**"
-      - "pkg/taskcoord/asbbinding/**"
-      - "pkg/taskcoord/sqlitestore/**"
+      - "pkg/taskcoord/**"
+      - "pkg/agtp/gatewayroute/**"
+      - "pkg/operationjournal/**"
+      - "examples/a2a-multiprocess/operation*.go"
       - "docs/draft06-a2a-profile.md"
       - "docs/production-deployment-profile.md"
       - "docs/redis-failover-runbook.md"
@@ -91,7 +95,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Prove direct acceptance and key exposure properties
+      - name: Prove direct acceptance, key exposure and routed delegation properties
         shell: bash
         run: |
           tools="$RUNNER_TEMP/tamarin-tools"
@@ -144,7 +148,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Check durable gate, Human ingress and relay with TLC 2.19
+      - name: Check durable gate, Human coordination and recovery contracts with TLC 2.19
         shell: bash
         run: |
           export TLA2TOOLS_JAR="$RUNNER_TEMP/tla2tools.jar"
@@ -154,3 +158,4 @@ jobs:
           export JAVA_TOOL_OPTIONS="-Xmx1024m -XX:ActiveProcessorCount=2"
           sh formal/tla/run.sh
           sh formal/tla/run_human.sh
+          sh formal/tla/run_boundaries.sh
