@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	testChangeAgent         = "change-agent-01"
 	testAudience            = "https://change.example.test/v1/changes"
 	testManagerIssuer       = "https://manager.example.test"
 	testAgentIssuer         = "https://agent.example.test"
@@ -80,7 +81,7 @@ func TestProfileVerifyAcceptsProductionComposition(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify() error = %v", err)
 	}
-	if accepted.Agent != "change-agent-01" || accepted.TaskID != "change-0001" {
+	if accepted.Agent != testChangeAgent || accepted.TaskID != "change-0001" {
 		t.Fatalf("Verify() accepted = %+v", accepted)
 	}
 	if fixture.replay.count() != 1 {
@@ -306,7 +307,7 @@ func newProfileFixture(t *testing.T) *profileFixture {
 	}
 	values := identitypolicy.Values{
 		Service:              "protected-change",
-		Agent:                "change-agent-01",
+		Agent:                testChangeAgent,
 		TaskID:               "change-0001",
 		IntentRef:            "change:intent:apply",
 		CapabilityRef:        "change:capability:write",

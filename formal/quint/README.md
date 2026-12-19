@@ -13,7 +13,7 @@ Use Quint 0.35.0 and Java 21 on `PATH`. From the repository root run
 formal/quint/run.sh
 ```
 
-The runner uses the TypeScript evaluator for six V2 and twelve production
+The runner uses the TypeScript evaluator for six V2 and thirteen production
 examples, then TLC for each finite graph. Quint starts the Apalache 0.62.4
 compiler on port 8822. Run one checker at a time on an isolated worker.
 Quint downloads the distribution on first use unless already present.
@@ -66,25 +66,29 @@ a new connection. A client may also lose the `SET` or `WAIT` reply.
 | 1 | Promotion of a synchronized replica retains the mark. The other candidate can still be missing it. |
 | 2 | A confirmed mark survives either promotion. With only one remaining follower, a new write cannot meet the threshold. |
 
-The history records confirmation separately from the decision to return.
-After a local disablement becomes visible, the modeled role's final read
-cannot approve a new return. Exposure by itself changes no eligibility.
-[Tamarin](../tamarin/README.md#production-key-exposure) separates the roles
-and allows each update to arrive after that role's last read.
+The model separates the Manager's final local read (`readRole`) from
+returning the identity (`release`). Other required checks are assumed to
+succeed. A visible disablement blocks a new successful Manager read.
+A request that already passed that read can still complete. Exposure alone
+does not change local trust. This matches the ordering in Tamarin's
+[`notice_after_own_read`](../tamarin/README.md#production-key-exposure).
 
-TLC explored **5,424 distinct states** from three initial states, depth 13,
-with an empty queue and no step cap. All six invariants held. Returns require
-confirmation, pending waits belong to the current writer, retained marks stay
-present, single use holds when confirmed marks survive, the disablement cutoff
-holds, and confirmation by both replicas survives the modeled election.
-Two additional searches through `step` reach both the retained and missing
-mark cases with `WAIT 1`. The twelve examples include recovery after
-unavailability, interrupted and short waits, ambiguous writes, denial after
-disablement and continued acceptance before notification.
+TLC explored **7,072 distinct states** from three initial states with an
+empty queue and no step cap. One run reported depth 16. All seven invariants
+held. Independent history records successful reads and confirmed writes.
+Each return requires a successful read, each read requires confirmation,
+and the set of successful reads stops growing at disablement. The other
+checks cover confirmation before return, pending waits, retained marks,
+conditional single use and confirmation by both replicas across one election.
+
+Three searches through `step` reach both retained and missing marks with
+`WAIT 1` and a return after a notice that followed the Manager read.
+The thirteen examples also cover short and interrupted waits, ambiguous
+writes, recovery after unavailability and denial at the final read.
 
 The bounded result assumes no split brain, expiry, eviction, disk loss,
 restore or second failure. The model abstracts elapsed time and treats the
 acknowledgement count as accurate. It establishes no delivery deadline or
 availability guarantee. See the [Sentinel gate](../../docs/redis-failover-runbook.md#reproducible-sentinel-gate)
 for a separate test of a real election. The model SHA-256 is
-`351e8ae76894c0b703b1beae113793f7d52d1c1444ba90a9bfe1aa46275c1767`.
+`a5f2757140f288f7a191f3bf99e6cef16e5541d5fa97c62351f31bdba68ca678`.

@@ -33,6 +33,17 @@ Production uses a tuple with no exporter component in the store key, even
 though the proof must match the current exporter. The reference helper
 includes that component. Neither v1 tuple is the V2 nonce reservation.
 
+## Observations shared with the models
+
+The [V2 TLS test](../pkg/atls/sbaipv2/exporter_test.go) compares the two
+endpoints on one TLS 1.3 connection with seven synthetic contexts and a
+test-only label. It complements the two-task witness in Tamarin. The
+[trust tests](../pkg/production/acceptance_trust_test.go) include
+`TestManagerNoticeAfterOwnRead` for both production profiles. The Agent
+snapshot delivers the Manager notice after the Manager refresh. The
+in-flight call completes, the next check sees the disabled key and the
+original replay mark survives restoration of trust.
+
 ## Direct V2 acceptance
 
 [SSOT](../docs/SSOT.md) defines the acceptance order. The experimental
@@ -69,15 +80,18 @@ role. A verifier learns of disablement only through its configured sources.
 | --- | --- | --- |
 | SP-03, one shared mark and fail-closed storage | [Quint](quint/README.md#distributed-replay) checks confirmation, interrupted waits and conditional single use. [Tamarin](tamarin/README.md#production-key-exposure) requires a confirmed copy before return. | [Redis tests](../pkg/production/redis_test.go) observe TLS commands, one winner out of 20, the returned identity for thresholds 0/1/2, and duplicate rejection by a fresh cache after a lost or short reply. |
 | §17, retention during the accepted lifetime | Quint fixes the retention interval. Arithmetic is checked separately. | `TestRedisSetNXStoreRoundsReplayTTLUp` reads the actual `PX` argument. `TestProductionInitialFreshnessUsesEachAuthoritySkew` checks the chosen deadline. `TestProfileReplaySurvivesAttestationRefresh` checks renewal. |
-| §12 step 14, §§16–17 and SP-07, trust changes and role separation | Tamarin checks conditional signature provenance for Manager, Agent and attester. Quint models one role's visible cutoff. | [Trust tests](../pkg/production/acceptance_trust_test.go) switch source state after the mark, check the identity and error, then retry after restoring trust. Cases include disablement, overlap, replacement, revoked token ID, source outage and unchanged trust. |
+| §12 step 14, §§16–17 and SP-07, trust changes and role separation | Tamarin checks conditional signature provenance for Manager, Agent and attester. Quint `readBeforeReturn` and `noClearAfterDisable` place the cutoff at the Manager read. Its `noticeAfterReadTest` and Tamarin’s `notice_after_own_read` allow a later return. | [Trust tests](../pkg/production/acceptance_trust_test.go) switch source state after the mark, check the identity and error, then retry after restoring trust. Cases include disablement, overlap, replacement, revoked token ID, source outage and unchanged trust. |
 | SP-01, attested result and final freshness | Tamarin requires appraisal in the selected profile. | The attested fixture disables the verifier key after commit. [Deadline tests](../pkg/production/acceptance_deadline_test.go) observe cancellation and expiry during refresh. |
 
 The TLS fixture speaks a local subset of RESP. The separate
 [Redis Sentinel gate](../docs/redis-failover-runbook.md#reproducible-sentinel-gate)
-tests an actual election. Neither a successful election nor a `WAIT 1`
-reply establishes durability across arbitrary promotions. The models do
-not cover the operation journal, application effects or global revocation
-propagation. A fresh challenge may be necessary after an uncertain commit.
+tests actual elections. Neither a successful election nor a `WAIT 1`
+reply establishes durability across arbitrary promotions. A fresh challenge may be necessary after an uncertain commit.
+
+[Quorum recovery](tla/ReplayRecovery.md) and [revocation visibility](tla/RevocationVisibility.md)
+examine the stronger store and propagation assumptions separately. The
+[operation model](tla/ExternalEffect.md) begins with one admitted operation.
+These models do not extend the claims of the direct acceptance proofs.
 
 ## Durable gate target
 
@@ -92,7 +106,9 @@ durable crash-recovery or revocation semantics.
 
 ## Human Coordination models
 
-`HUMAN_COORDINATION_MAP.md` provides the detailed mapping for the Human ingress
-ProVerif model and the two Human Coordination TLA+ target models. It also
-records their requirement identifiers, compromise assumptions, and current
-implementation gaps. None of those mappings is a refinement proof.
+[Human Coordination](HUMAN_COORDINATION_MAP.md) maps the ProVerif ingress
+queries, Tamarin routed delegation theory, and TLA+ models for ingress,
+dispatch and delegation to their assumptions and Go observations.
+The [draft-10 evidence table](../drafts/README.md#guarantees-and-evidence)
+distinguishes the proposed profile rules from model assumptions and current
+implementation limits. These mappings do not establish refinement.

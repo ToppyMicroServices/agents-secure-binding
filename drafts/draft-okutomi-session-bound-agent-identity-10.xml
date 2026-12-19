@@ -1,0 +1,1117 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" category="info" docName="draft-okutomi-session-bound-agent-identity-10" ipr="trust200902" consensus="false" submissionType="IETF">
+<front>
+<title abbrev="Channel-Bound Agent Acceptance">A Verifier-Side Acceptance Profile for Channel-Bound Agent Identity and Authorization</title>
+<seriesInfo name="Internet-Draft" value="draft-okutomi-session-bound-agent-identity-10"/>
+<seriesInfo name="Intended RFC status" value="Informational"/>
+<author initials="A." surname="Okutomi" fullname="Akira Okutomi">
+<organization>Individual</organization>
+<address>
+<email>okutomi+ietf@pm.me</email>
+</address>
+</author>
+<date year="2026" month="December" day="19"/>
+<area>Security</area>
+<workgroup>Individual Submission</workgroup>
+<keyword>agent identity</keyword>
+<keyword>TLS exporter</keyword>
+<keyword>proof of possession</keyword>
+<keyword>remote attestation</keyword>
+<keyword>workload identity</keyword>
+<abstract>
+<t>A verifier decides whether an Agent may perform an operation on the current connection. It verifies a proof binding the grant to that connection, checks the request against the grant and local policy, and returns an assertion on success.</t>
+</abstract>
+</front>
+<middle>
+<section anchor="introduction" numbered="true"><name>Introduction</name>
+<t>A billing Agent has a grant to read invoice 17. The service selects invoice 18. Both invoices are available at the same TLS endpoint, so the handshake can succeed in either case <xref target="RFC9846"/>.</t>
+<t>The Agent’s session proof binds the grant for invoice 17 to the request on this connection. The verifier compares the invoice number in the grant with the one the service selected and rejects the request before the service opens invoice 18.</t>
+<t>If the service selects invoice 17 but the proof comes from an earlier connection, the verifier rejects it because the TLS exporter hashes differ (<xref target="verification-procedure"/>).</t>
+</section>
+<section anchor="terminology" numbered="true"><name>Terminology</name>
+<t>The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in BCP 14 <xref target="RFC2119"/> <xref target="RFC8174"/> when, and only when, they appear in all capitals, as shown here.</t>
+<dl newline="true">
+<dt>Core profile</dt><dd><t>The rules in this document for accepting an interaction.</t></dd>
+<dt>Binding profile</dt><dd><t>The rules for carrying the inputs and applying these checks in a particular protocol.</t></dd>
+<dt>Deployment profile</dt><dd><t>The local policy for a deployment, including which issuers and binding profiles its verifiers accept.</t></dd>
+<dt>SBAIP</dt><dd><t>The identifier for this profile in domain-separation strings.</t></dd>
+<dt>Channel instance</dt><dd><t>One accepted TLS connection or equivalent secure transport instance.</t></dd>
+<dt>Application session</dt><dd><t>A logical agent-protocol session that can span multiple channel instances.</t></dd>
+<dt>Interaction</dt><dd><t>A request or a check of continuing authority for a task on one channel instance.</t></dd>
+<dt>Task binding</dt><dd><t>Security state scoped to one task, invocation, or delegated operation.</t></dd>
+<dt>Binding context</dt><dd><t>The encoded inputs that tie a grant to a particular request. <xref target="context-and-exporter-construction"/> defines the encoding for Direct-Agent mode.</t></dd>
+<dt>Peer endpoint</dt><dd><t>The endpoint authenticated on the current channel instance.</t></dd>
+<dt>Actor</dt><dd><t>The Agent, workload, or runtime exercising authority.</t></dd>
+<dt>Target</dt><dd><t>The requested resource or operation.</t></dd>
+<dt>Agent</dt><dd><t>An automated software component.</t></dd>
+<dt>Verifier</dt><dd><t>The party that checks the evidence against local policy and decides whether to accept the request.</t></dd>
+<dt>Policy authority</dt><dd><t>An issuer the verifier trusts to grant authority under local policy.</t></dd>
+<dt>Authority grant</dt><dd><t>A statement of what an actor may do, signed by a policy authority or protected by a message authentication code (MAC) under its key.</t></dd>
+<dt>Agent confirmation key</dt><dd><t>The key the grant identifies for the Agent’s proof of possession.</t></dd>
+<dt>Session proof</dt><dd><t>A proof of key possession that binds a grant to the current channel instance (<xref target="session-proof-material"/>).</t></dd>
+<dt>Expected value</dt><dd><t>A value the verifier obtains from trusted local policy or authenticated application state.</t></dd>
+<dt>Observed value</dt><dd><t>A value drawn from authenticated material or local request state for comparison with the expected value.</t></dd>
+<dt>Context diversion</dt><dd><t>Acceptance of valid evidence from one interaction as authority for another.</t></dd>
+<dt>Intermediary</dt><dd><t>A party that handles a request between an actor and a target.</t></dd>
+</dl>
+</section>
+<section anchor="scope-non-goals-and-document-structure" numbered="true"><name>Scope and Deployment Assumptions</name>
+<t>An acceptance decision covers one task binding on one channel instance. <xref target="freshness-replay-rotation-and-revocation"/> governs continuation on another connection.</t>
+<t>Discovery locates candidate endpoints. A deployment using discovery data as expected values specifies the trusted source, its authentication method, and the data’s namespace, version, and canonical form.</t>
+<t>The binding profile defines how task_context identifies the task and target_context identifies its target. If task_context includes an application correlation value, the profile defines its authenticated source, scope, comparison rules, and meaning for parent and child tasks.</t>
+<section anchor="internet-applicability-and-deployment-assumptions" numbered="true"><name>Trust Boundaries</name>
+<t>Verification fails without a local trust path to each authority the verifier relies on.</t>
+<t>The backend’s TLS peer can be a proxy that terminates the Agent’s connection. A verifier MUST NOT treat an endpoint authenticated by an intermediary as the final Agent unless both the gateway-routed binding profile and local policy permit it.</t>
+<t>Each verifier makes its own decision, even when another verifier has authenticated the parent task.</t>
+<t>Acceptance applies to one authentication attempt. The guarantees depend on which verifiers share replay state, when they observe changes in authority, and which party applies the requested effect. A binding profile identifies these boundaries under <xref target="binding-profile-requirements"/>.</t>
+</section>
+</section>
+<section anchor="core-invariant" numbered="true"><name>Core Invariant</name>
+<t>Before authenticating an actor under this profile or authorizing an operation, the verifier MUST establish that the grant and session proof cover the requested operation on the accepted channel. It MUST verify both under <xref target="verification-procedure"/>, check freshness and replay state, validate any required attestation result, and compare observed and expected values under local policy.</t>
+</section>
+<section anchor="conformance" numbered="true"><name>Conformance</name>
+<t>The verifier decides whether to accept a request. The application is responsible for its use of the assertion (<xref target="accepted-assertion-output"/> and <xref target="operational-and-performance-considerations"/>). Binding profile authors follow <xref target="binding-profile-requirements"/>. A conformance claim MUST identify the binding profile.</t>
+
+<t>A verifier MUST fail closed. It MUST NOT return a profile-authenticated identity or authorize an operation until all applicable checks in <xref target="verification-procedure"/> succeed.</t>
+<t>For each optional feature, the binding profile MUST specify what to check and when to reject requests with and without that feature. Additional checks MUST preserve this failure behavior.</t>
+</section>
+<section anchor="acceptance-model" numbered="true"><name>Acceptance Model</name>
+<t>D0 through D7 give the order for reporting failures. The interaction determines which checks apply. <xref target="verification-procedure"/> specifies how to perform them.</t>
+<table anchor="acceptance-checks">
+<name>Acceptance Checks</name>
+<thead><tr><th>ID</th><th>Check</th><th>What the verifier establishes</th></tr></thead>
+<tbody>
+<tr><td>D0</td><td>Peer endpoint</td><td>The authenticated peer on this channel is the expected endpoint for this hop.</td></tr>
+<tr><td>D1</td><td>Attestation appraisal</td><td>When attestation is required or used for acceptance, the attested state meets the appraisal policy.</td></tr>
+<tr><td>D2</td><td>Channel binding</td><td>Each session proof binds the grant to the channel for its hop. Any attestation used for that hop is bound to the same channel.</td></tr>
+<tr><td>D3</td><td>Service and deployment</td><td>The service and deployment context match local expectations, including the tenant where applicable.</td></tr>
+<tr><td>D4</td><td>Actor</td><td>The party exercising the grant is the expected actor.</td></tr>
+<tr><td>D5</td><td>Task</td><td>The evidence covers the task the application is handling.</td></tr>
+<tr><td>D6</td><td>Target</td><td>The requested resource and operation match the expected target, as applicable.</td></tr>
+<tr><td>D7</td><td>Effective authorization</td><td>Both the grant and local policy permit every capability the task requests.</td></tr>
+</tbody>
+</table>
+<t>A TLS handshake can succeed with the wrong endpoint (D0). A fresh report can describe software the verifier no longer trusts (D1), and a report from an approved platform can belong to another connection (D2).</t>
+<t>The verifier checks any attestation binder in the proof under D2, even when D1 does not apply (<xref target="attestation-appraisal-and-session-binding"/>).</t>
+<t>A billing service hosts two tenants. A grant issued for one can pass signature verification at the other (D3). Two workers in the same tenant share a host. The host identity alone cannot distinguish them (D4).</t>
+<t>One worker handles two disputes over invoice 17. Checking only the invoice could let the worker use the first dispute’s grant for the second (D5). Checking only the dispute could let the service open invoice 18 (D6).</t>
+<t>The worker obtains a grant to update invoice 17. The verifier rejects it because local policy has since suspended the worker’s write permission (D7).</t>
+<t>For an identifier that separates users, tasks, or sessions, the verifier MUST compare the authenticated and expected values under the binding profile’s rules (<xref target="binding-profile-requirements"/>). It MUST reject the request if either value is missing or empty.</t>
+</section>
+<section anchor="accepted-assertion-output" numbered="true"><name>Accepted Assertion</name>
+<t>After all applicable checks in <xref target="verification-procedure"/> succeed, the verifier returns one assertion to the application. The assertion MUST contain these fields.</t>
+<dl newline="false" spacing="compact" indent="26">
+<dt>scope</dt><dd><t>The audience and binding context to which all fields apply.</t></dd>
+<dt>accepted_profile</dt><dd><t>The binding profile identifier and version.</t></dd>
+<dt>accepted_channel</dt><dd><t>The channel binding on the verifier’s connection, the peer’s endpoint role, and its public key identifier.</t></dd>
+<dt>accepted_actor</dt><dd><t>The identity of the actor exercising the grant for the requested operation.</t></dd>
+<dt>accepted_authority</dt><dd><t>The policy authority that issued the verified grant for the requested operation.</t></dd>
+<dt>accepted_interaction</dt><dd><t>The interaction type and applicable service and task context.</t></dd>
+<dt>replay_commit</dt><dd><t>Confirmation of every replay reservation required for this attempt under the applicable consistency and retention requirements. This field makes no claim about the outcome of an application operation.</t></dd>
+<dt>effective_authorization</dt><dd><t>The requested capabilities permitted by both the grant and local policy.</t></dd>
+<dt>expiry</dt><dd><t>The deadline for the entire assertion (<xref target="freshness-replay-rotation-and-revocation"/>).</t></dd>
+</dl>
+<t>The assertion MUST include accepted_delegation and accepted_target when the interaction requires them. It includes attestation_result only when the binding profile or local policy selected attestation and the verifier accepted the result.</t>
+<t>The binding profile MUST identify the results required for each interaction type. The verifier MUST reject the request if any are missing.</t>
+<t>For external results, the binding profile MUST specify the producer, prerequisites, and applicable context. The verifier MUST reject a dependent result if a prerequisite failed or remains unresolved, or if the policy, profile, interaction, or freshness values are incompatible.</t>
+<t>Behind a gateway, accepted_channel can identify the gateway while accepted_actor identifies the original Agent (<xref target="gateway-routed-mode"/>).</t>
+<t>When a gateway exercises its own grant on behalf of a person, accepted_actor identifies that gateway. A binding profile that attributes the request to the person MUST specify how to authenticate the association and bind it to the operation. The verifier MUST keep that attribution distinct from the actor and the peer endpoint. The gateway’s assertion alone establishes neither the person’s presence nor approval of the operation (<xref target="binding-profile-requirements"/>).</t>
+<t>The verifier MAY use an internal structure, a local handle, or a token defined by the binding profile. Each field retains its canonical value. The verifier can keep supporting evidence separately for audit (<xref target="privacy-considerations"/>).</t>
+<t>An application MUST NOT infer a missing claim from another field, peer metadata, or a shared identifier. It MUST NOT recover profile-authenticated identity or authorization from raw peer claims after acceptance.</t>
+
+</section>
+<section anchor="threat-model" numbered="true"><name>Threat Model</name>
+<t>A valid grant can cover the wrong task. If the verifier took both task identifiers from the Agent, it would miss the switch between disputes in <xref target="acceptance-model"/>.</t>
+<t>An attacker can run another Agent on the same host, supply false metadata, and observe, relay, replay, reorder, or substitute messages. Individually valid grants, attestation results, and route assertions can belong to different requests.</t>
+<t>An intermediary that provisions a downstream Agent may retain access to the Agent’s signing key. Either party can then sign as that Agent. If policy requires the key to be inaccessible to the intermediary, the verifier needs separate evidence (<xref target="grant-and-authority-material"/>).</t>
+<t>The model assumes that the verifier and its policy authorities are trustworthy and that cryptographic checks and evidence appraisal work as specified.</t>
+<t>A backend sees its own connection to the gateway. It relies on the gateway’s signed observations of the Agent’s connection to the extent permitted by local policy (<xref target="gateway-routed-mode"/>).</t>
+<t>A model server can switch adapters on an open connection. If policy constrains model state, the appraisal has to cover the run in question (<xref target="attestation-appraisal-and-session-binding"/>).</t>
+<t>Two verifiers can accept the same proof if they release assertions before committing replay state. A retry can also carry a fresh proof for a refund already paid. The receiver relies on an authoritative operation record to determine whether the refund went through (<xref target="operational-and-performance-considerations"/>).</t>
+</section>
+<section anchor="relationship-to-wimse-oauth-rats-and-http-message-signatures" numbered="true"><name>Relationship to Existing Mechanisms</name>
+
+<table>
+<thead><tr><th>Mechanism</th><th>Relationship to this profile</th></tr></thead>
+<tbody>
+<tr><td>Authority introduction</td><td><xref target="I-D.schrock-ep-authority-introduction"/> describes how a relying party evaluates introduced authorities. Local policy determines which issuer keys the verifier trusts and for which uses.</td></tr>
+<tr><td>Security principal binding</td><td><xref target="I-D.bu-agentproto-security-principal-binding"/> describes a claim registry and rules for combining verification results.</td></tr>
+<tr><td>Agent protocol dimensions</td><td><xref target="I-D.foroughi-agent-protocol-dimensions"/> uses D1 through D7 to describe properties of an exchange. This profile defines its own checks in <xref target="acceptance-model"/>.</td></tr>
+<tr><td>WIMSE</td><td>Its architecture <xref target="I-D.ietf-wimse-arch"/>, credentials <xref target="I-D.ietf-wimse-workload-creds"/>, mutual TLS <xref target="I-D.ietf-wimse-mutual-tls"/>, proof tokens <xref target="I-D.ietf-wimse-wpt"/>, identifiers <xref target="I-D.ietf-wimse-identifier"/>, and HTTP signatures <xref target="I-D.ietf-wimse-http-signature"/> can supply workload identity and proof of possession.</td></tr>
+<tr><td>ID-JAG and DPoP</td><td>The client presents an ID-JAG to the Resource Authorization Server named by its aud claim (<xref target="I-D.ietf-oauth-identity-assertion-authz-grant" section="4.4"/>). The optional resource, scope, and authorization_details claims describe the requested access. An API rejects a write request if the issued token grants only read access, even if the client requested both. <xref target="binding-profile-requirements"/> gives the DPoP mapping.</td></tr>
+<tr><td>HTTP Message Signatures</td><td>Signs selected HTTP components <xref target="RFC9421"/>.  A binding profile specifies which signed request material participates in acceptance.</td></tr>
+<tr><td>RATS and EAT</td><td>Supply evidence appraisal and attestation claims <xref target="RFC9334"/> <xref target="RFC9711"/>.  Accepted evidence or results must bind to the channel and task.</td></tr>
+</tbody>
+</table>
+</section>
+<section anchor="binding-profile-requirements" numbered="true"><name>Binding Profile Requirements</name>
+<t>A binding profile specifies the wire format and how to present a proof. It MUST define the applicable items below.</t>
+<table>
+<thead><tr><th>Required item</th><th>Prevents</th></tr></thead>
+<tbody>
+<tr><td>binding profile identifier and version, and allowed pairings of grant and proof profile types and versions</td><td>cross-profile confusion</td></tr>
+<tr><td>protocol_id and application-protocol scope</td><td>cross-protocol replay or substitution</td></tr>
+<tr><td>accepted endpoint_role, interaction_type, and proof-signer role</td><td>endpoint-role and interaction-type confusion</td></tr>
+<tr><td>source of leaf_spki for each accepted endpoint role</td><td>wrong certificate or authenticator binding</td></tr>
+<tr><td>TLS exporter label selection and context construction</td><td>peer-selected, request-selected, ad hoc, or colliding channel bindings</td></tr>
+<tr><td>canonical aud form and audience-comparison rules</td><td>audience confusion</td></tr>
+<tr><td>exact bytes used for grant_hash</td><td>parse-and-reserialize substitution</td></tr>
+<tr><td>grant token type and alg allow-list, proof encoding, and protected-header rules for both</td><td>algorithm, type, and key-use confusion</td></tr>
+<tr><td>extension, unknown-field, and critical-field processing rules</td><td>unsupported extension acceptance</td></tr>
+<tr><td>how to construct the binding context, including task_context and target_context, which inputs to hash or disclose, how to identify the current task and compare the target and operation, and when to reuse a task binding</td><td>wrong-task or wrong-target acceptance</td></tr>
+<tr><td>operation identifiers, retry rules, access to results, and how to resolve uncertain effects for profiles supporting retries or result recovery (<xref target="operational-and-performance-considerations"/>)</td><td>duplicate execution or disclosure of a prior result to an unauthorized caller</td></tr>
+<tr><td>verifier_nonce generation, entropy, lifetime, single-use rule, and peer-nonce handling</td><td>proof precomputation and replay</td></tr>
+<tr><td>replay key and cache consistency rules. For attempt_id, when used, specify generation, uniqueness scope, collision handling, and local lookup.</td><td>attempt confusion and cross-task reuse</td></tr>
+<tr><td>which verifiers share a replay namespace, how they confirm each reservation, which partitions, failures, and recovery procedures they cover, and how they handle uncertain writes</td><td>release without confirmation or loss of single use after recovery</td></tr>
+<tr><td>source, observation point, maximum age at release, and failure behavior for each required grant and key status, including the treatment of updates during verification</td><td>reliance on stale status after a blocking check</td></tr>
+<tr><td>TLS resumption and 0-RTT handling</td><td>stale proof reuse and early-data acceptance</td></tr>
+<tr><td>attestation requirement, evidence mapping, appraisal source, freshness, audience, and channel-binding rule. For model appraisal, specify how evidence binds the operation to the model state and any permitted updates. When rollback protection applies, specify how the challenge and appraisal bind to the approval generation.</td><td>borrowed or replayed evidence</td></tr>
+<tr><td>confirmation-key-to-evidence binding and creator-isolation claim, when creator isolation is required</td><td>creator-accessible downstream key accepted as isolated</td></tr>
+<tr><td>local sources and comparison rules for D3 through D7, including the canonical service and deployment context (tenant and environment where used) and how to distinguish the canonical actor identifier from other identities</td><td>peer-selected policy</td></tr>
+<tr><td>D7 rules for comparing requested capabilities, applying deny overrides, and ignoring or rejecting surplus capabilities</td><td>granting a capability the request did not ask for</td></tr>
+<tr><td>encoding, normalization, and comparison of non-ASCII strings used in a decision, when allowed</td><td>mistaking an alias, display name, or confusable string for the expected identifier</td></tr>
+<tr><td>how to verify the parent authority and enforce its limits on each delegation, exchange, or derivation, when used</td><td>authority expansion across delegation</td></tr>
+<tr><td>evidence of human approval, scope, freshness, and operation binding, when required</td><td>actor authentication mistaken for human approval</td></tr>
+<tr><td>intermediary and gateway-route assertion rules, when gateways are used</td><td>gateway identity accepted as final-Agent identity</td></tr>
+<tr><td>diagnostic error classes and disclosure limits</td><td>leakage of attacker-controlled values</td></tr>
+</tbody>
+</table>
+<t>For the optional ID-JAG mapping in <xref target="relationship-to-wimse-oauth-rats-and-http-message-signatures"/>, the Resource Authorization Server MUST require cnf.jkt in the ID-JAG, validate the token-endpoint DPoP proof for that key (<xref target="I-D.ietf-oauth-identity-assertion-authz-grant" section="9.11.1.2"/>), and bind the access token it issues to the same key.</t>
+<t>The protected resource using this mapping MUST validate the issued access token as the authority grant, check the DPoP proof for this request (<xref target="RFC9449" section="7"/>), and verify the session proof with the token’s confirmation key. It computes grant_hash over the access token as specified in <xref target="session-proof-material"/>.</t>
+<t>The binding profile MUST specify how to identify the actor (D4) from authenticated information in this mapping, including how to process act when present. It MUST NOT infer the actor from the OAuth client identifier (client_id) alone. The verifier MUST use the grant’s resource restrictions for the observed target (D6) and its granted scopes and authorization details, when present, for observed permissions (D7).</t>
+<t>A binding profile that requires human approval MUST define evidence of approval separate from actor authentication and bind it to the operation. An accepted association, consent, or standing grant MUST NOT, by itself, be reported as approval of that operation. If approval is optional and absent, omit the approval claim.</t>
+<t>A binding profile MUST define how it handles extensions. The verifier rejects unrecognized critical extensions, unknown protected-header parameters, and unknown required fields. The profile specifies whether to ignore or reject other unknown non-critical fields. These fields MUST NOT change the meaning of accepted claims, the replay key, verifier-local expected values, or effective authorization. An ignored field in a grant still contributes to grant_hash and hence to the binding context.</t>
+<t>A binding profile needs a new version when it changes the definition of a decision-sensitive input or the rules for canonicalization, exporter labels, replay keys, endpoint roles, interaction types, or D3 through D7 comparisons. The verifier accepts only versions selected by local policy.</t>
+<t>An HTTP binding profile SHOULD reuse the HTTP Message Signatures component model in <xref target="RFC9421"/> and Digest Fields in <xref target="RFC9530"/> to select request components and content digests. The profile can encode fields with Structured Field Values <xref target="RFC9651"/> and report errors with Problem Details <xref target="RFC9457"/>. It can carry attestation claims in EAT <xref target="RFC9711"/> within the RATS model <xref target="RFC9334"/>.</t>
+</section>
+<section anchor="grant-and-authority-material" numbered="true"><name>Grant and Authority Material</name>
+<t>The binding profile specifies how the grant identifies the Agent confirmation key, for example with <xref target="RFC7800"/> for JWTs or <xref target="RFC8747"/> for CWTs.</t>
+<t>A grant carries the deployment-specific equivalents of grant profile type and version, issuer, subject, audience, grant identifier, issue and expiration times, and confirmation key. It also carries the D3 through D7 values required by policy for this interaction.</t>
+<t>The verifier accepts a grant addressed to multiple audiences only if local policy explicitly permits that exact set of audiences and the resulting authority boundary.</t>
+<t>A binding profile supporting delegated, exchanged, or derived grants MUST specify how to identify and verify the parent authority and apply its limits. A derived grant MUST NOT exceed the D3 through D7 authority allowed by both the parent grant and local policy. Deployment profiles SHOULD enforce this limit at issuance.</t>
+<t>Permission to submit a delegation request does not by itself authorize the proposed delegation. For each delegation, the verifier MUST establish that the decision covers the applicable parent authority, the party delegating authority, the intended recipient, and the requested child authority. If the parent authority can change, the binding profile MUST specify how to identify the applicable version and check that the decision still applies. Comparing authority digests alone cannot establish that the child’s permissions fall within the parent’s limits.</t>
+<t>A derived grant MUST retain inherited conditions, including after task transfer or a change of session name. Replacing a condition requires separate authorization from an authority permitted to change it. The verifier checks that authorization under local policy.</t>
+<t>The verifier MUST check that the derived grant identifies the downstream confirmation key and constrains the audience and all D3 through D7 values required by local policy. Matching parent task references or correlation values alone do not establish delegation. The verifier MUST NOT accept possession of an upstream actor’s long-term private credential as evidence of downstream authority.</t>
+<t>If local policy requires the downstream key to be inaccessible to its creator or an intermediary, the verifier MUST require accepted evidence or an attestation result binding that property to the downstream key and accepted channel. Without that evidence, the assertion MUST NOT claim creator isolation.</t>
+<t>A grant that authorizes endpoint-key signing MUST specify the endpoint role and permitted key use, or rely on verifier-local policy that specifies both.</t>
+<section anchor="authority-and-key-separation" numbered="true"><name>Authority and Key Separation</name>
+<t>The policy authority signs or MACs the grant. When the Agent confirmation key signs the session proof, the verifier identifies the actor through the verified grant or local policy (D4).</t>
+<t>The verifier MUST NOT substitute the policy-authority signing key for the Agent confirmation key or vice versa.</t>
+<t>An endpoint key can sign a session proof only with explicit authorization from the verified grant or local policy. The protected-header kid helps select a key. The verifier applies the profile’s token validation rules and checks key use, validity, and revocation under local policy.</t>
+<t>If the endpoint key and Agent confirmation key are the same, the verifier MUST check both roles and reject the combination unless the binding profile and local policy both permit it.</t>
+</section>
+</section>
+<section anchor="session-proof-material" numbered="true"><name>Session Proof Material</name>
+<t>A session proof can bind the verified grant to an exported authenticator accepted for the current channel instance (<xref target="exported-authenticator-binding"/>).</t>
+<t>A session proof carries at least the applicable fields below. The binding profile specifies JWT claim names, CWT claim labels, COSE/JWS protected headers, canonical encoding, and rules for avoiding collisions.</t>
+<ul><li><t>session proof profile type and version;</t></li><li><t>audience (aud), proof identifier (jti for JWT-based encodings or cti for CWT/COSE-based encodings), issued-at time (iat), and expiration time (exp);</t></li><li><t>grant_hash over the exact verified grant bytes;</t></li><li><t>accepted endpoint_role and interaction_type;</t></li><li><t>accepted_endpoint_spki_sha256;</t></li><li><t>tls_exporter_sha256;</t></li><li><t>binding_context_sha256;</t></li><li><t>verifier_nonce;</t></li><li><t>attempt_id when the binding profile uses one; and</t></li><li><t>attestation_binder_sha256 when the profile or local policy requires attestation or the verifier uses it for acceptance (<xref target="attestation-appraisal-and-session-binding"/>).</t></li></ul>
+<t>For compact JWS, COSE_Sign1, and COSE_Mac0 grants, compute grant_hash from the verified bytes. NUL denotes one zero octet.</t>
+<sourcecode>grant_hash = SHA-256("sbaip.identity-grant.jwt.v1" || NUL ||
+                     exact-compact-jws-grant-bytes)
+
+grant_hash = SHA-256("sbaip.identity-grant.cwt.v1" || NUL ||
+                     exact-cose-sign1-or-mac0-grant-bytes)</sourcecode>
+<t>exact-compact-jws-grant-bytes is the complete ASCII serialization of the verified compact JWS as received, including the protected header, payload, and signature segments.</t>
+<t>exact-cose-sign1-or-mac0-grant-bytes is the received byte sequence of the successfully verified COSE_Sign1 or COSE_Mac0 object. A binding profile using JWS JSON Serialization MUST define the exact grant_hash input for that serialization.</t>
+<t>A verifier MUST NOT compute grant_hash from a reserialization of parsed JSON, CBOR, or COSE. A profile that uses deterministic CBOR or COSE specifies the encoding rules normatively <xref target="RFC8392"/> <xref target="RFC8949"/> <xref target="RFC9052"/>.</t>
+<t>Domain-separation strings beginning with sbaip or SBAIP are fixed for each construction version.</t>
+</section>
+<section anchor="direct-session-binding-construction" numbered="true"><name>Direct Channel-Binding Construction</name>
+<t>For a Direct-Agent channel binding (D2), the verifier MUST use only the inputs listed here and obtain each from the indicated source.</t>
+<section anchor="endpoint-roles-and-leaf-spki" numbered="true"><name>Endpoint Roles and leaf_spki</name>
+<t>The field leaf_spki is the DER SubjectPublicKeyInfo of the accepted endpoint public key <xref target="RFC5280"/>.</t>
+<t>A Direct-Agent binding profile MUST identify the accepted endpoint_role and specify which key supplies leaf_spki for each supported role, as distinguished in the table.</t>
+<table>
+<thead><tr><th>Endpoint role</th><th>leaf_spki source</th><th>Typical verifier view</th></tr></thead>
+<tbody>
+<tr><td>client-tls-endpoint</td><td>The accepted TLS client certificate public key</td><td>The verifier is a server using mTLS.</td></tr>
+<tr><td>server-tls-endpoint</td><td>The accepted TLS server certificate public key</td><td>The verifier is a client accepting a server-side Agent.</td></tr>
+<tr><td>exported-authenticator-endpoint</td><td>The accepted exported-authenticator certificate public key</td><td>The verifier accepts a post-handshake authenticator for the TLS connection.</td></tr>
+</tbody>
+</table>
+<t>The endpoint_role field included in the context MUST distinguish the authenticated endpoint role.  A binding profile SHOULD use stable, collision-resistant profile-scoped ASCII tokens.</t>
+<t>The interaction_type field distinguishes requests that can share an endpoint role, such as Agent-to-Agent and Agent-to-tool requests. The verifier selects it from local policy or an authenticated binding-profile field. Unauthenticated peer metadata MUST NOT select it.</t>
+<t>Direct-Agent mode requires access to the exporter for the Agent-to-verifier channel. Where TLS termination prevents that access, the deployment needs a gateway-routed binding profile (<xref target="gateway-routed-mode"/>).</t>
+<t>accepted_endpoint_spki_sha256 identifies the endpoint key. The context-specific exporter and replay state bind the proof to one channel. Mapping the endpoint role or key to D3 through D7 requires explicit binding-profile and verifier-local policy.</t>
+</section>
+<section anchor="context-and-exporter-construction" numbered="true"><name>Context and Exporter Construction</name>
+<t>Inputs:</t>
+<ul><li><t>tls_connection: the accepted TLS 1.3 connection;</t></li><li><t>exporter_label: a TLS exporter label selected by the binding profile, or by verifier-local policy from a set explicitly allowed by that binding profile;</t></li><li><t>leaf_spki: DER SubjectPublicKeyInfo of the accepted endpoint public key;</t></li><li><t>endpoint_role, interaction_type, protocol_id, aud, grant_hash, task_context, and target_context from authenticated inputs and verifier-local state;</t></li><li><t>verifier_nonce: a verifier-generated unpredictable single-use value; and</t></li><li><t>attempt_id: an optional verifier-local attempt identifier whose semantics are fixed by the binding profile.</t></li></ul>
+<t>A verifier MUST NOT accept a peer-selected, request-selected, or otherwise ad hoc exporter label. For private use without registration, a label must begin with the ASCII prefix "EXPERIMENTAL" (<xref target="RFC5705" section="4"/>). Other labels require registration in the TLS Exporter Labels registry under the procedures in <xref target="RFC9847" section="7"/>.</t>
+<t>The context bytes are sbaip_context_v2:</t>
+<sourcecode>field(name, value) = u16be(len(name)) || name ||
+                     u32be(len(value)) || value
+
+context = "SBAIP-CONTEXT-v2" || NUL ||
+          field("endpoint_role", endpoint_role) ||
+          field("interaction_type", interaction_type) ||
+          field("protocol_id", protocol_id) ||
+          field("aud", aud) ||
+          field("grant_hash", raw_32_byte_grant_hash) ||
+          field("task_context", task_context) ||
+          field("target_context", target_context) ||
+          field("verifier_nonce", verifier_nonce) ||
+          field("attempt_id", attempt_id)</sourcecode>
+<t>Encode the ASCII field names in the order shown. Lengths count octets after encoding and use unsigned big-endian integers of the indicated width. Reject lengths that do not fit. Use the raw 32-byte grant_hash. For a composite task_context or target_context, prefix each value with its length in octets as the binding profile specifies. Always encode the attempt_id field. Its value is the verifier’s nonempty identifier for this attempt, or zero octets if the profile omits the identifier.</t>
+<t>Construction:</t>
+<sourcecode>EKM = TLS-Exporter(tls_connection,
+                   label = exporter_label,
+                   context = context,
+                   length = 32)
+
+attestation_binding_input =
+    "SBAIP-ATTESTATION-BINDING-v1" || NUL ||
+    field("leaf_spki", leaf_spki) ||
+    field("ekm", EKM)
+
+accepted_endpoint_spki_sha256 = SHA-256(leaf_spki)
+tls_exporter_sha256 = SHA-256(EKM)
+binding_context_sha256 = SHA-256(context)
+attestation_binder_sha256 = SHA-256(attestation_binding_input)</sourcecode>
+<t>The session proof carries the hashes required by <xref target="session-proof-material"/>. The binding profile specifies how to represent each SHA-256 digest <xref target="RFC6234"/>, for example as lowercase hexadecimal without a prefix.</t>
+<t>The construction derives a profile-specific channel binding with the TLS exporter interface (<xref target="RFC9846" section="7.5"/>) and the channel-binding property described in <xref target="RFC5056"/>.</t>
+</section>
+<section anchor="exported-authenticator-binding" numbered="true"><name>Exported Authenticator Binding</name>
+<t>Before accepting an exported authenticator as an endpoint identity, the verifier MUST validate it according to <xref target="RFC9261"/> and local certificate, key-use, algorithm, and endpoint-role policy.</t>
+<t>The accepted underlying TLS connection supplies the exporter. Use the exported-authenticator certificate public key as the accepted endpoint public key only for a binding-profile role that specifies this source.</t>
+<t>A binding profile that uses exported authenticators MUST define:</t>
+<ul><li><t>which exported-authenticator object is accepted when multiple authenticators are presented;</t></li><li><t>which certificate or public key supplies leaf_spki;</t></li><li><t>which party is authorized to sign the session proof;</t></li><li><t>how exported-authenticator freshness, certificate validity, and replay protection interact with the session proof;</t></li><li><t>whether an exported-authenticator object hash is included in task_context or in a binding-profile extension; and</t></li><li><t>how TLS resumption affects exported-authenticator validation and proof reuse.</t></li></ul>
+<t>The verifier MUST NOT accept a session proof that pairs the exporter from one TLS connection with an authenticator accepted on another.</t>
+</section>
+</section>
+<section anchor="attestation-appraisal-and-session-binding" numbered="true"><name>Attestation Appraisal and Channel Binding</name>
+<t>Local policy selects the appraiser or attestation-result verifier and the appraisal policy.</t>
+<t>If a proof carries attestation_binder_sha256, the verifier MUST compare it with the expected binder for that proof’s channel. A mismatch or a missing required binder (<xref target="session-proof-material"/>) fails authentication. The verifier computes the binder locally for connections it terminates. For other required hops it checks the gateway’s signed observation (<xref target="gateway-routed-mode"/>).</t>
+<t>When attestation is required or used for acceptance, the verifier MUST obtain a successful appraisal of evidence bound to the proof’s channel or verify a trusted result bound to it.</t>
+<t>For direct appraisal the verifier MUST check the evidence under local policy against attestation_binding_input for that hop or a profile-defined transformation of it. For a result supplied by another party, the verifier MUST validate the result under local policy with a trusted signer’s key. The result MUST carry or cryptographically bind a value derived from the same input.</t>
+<t>If local policy uses attestation to establish creator isolation for an Agent confirmation key distinct from the endpoint key represented by leaf_spki, the binding profile MUST bind the confirmation key itself into the evidence, appraisal input, or an authenticated extension.</t>
+<t>A model server can switch low-rank adaptation (LoRA) adapters on an open TLS connection. Test-time training <xref target="TTT"/> can change the weights used for a prediction while the checkpoint on disk stays the same.</t>
+<t>When the binding profile or local policy constrains model state, the verifier MUST use appraised evidence or a trusted attestation result bound to the operation.</t>
+<ul><li><t>Before authorizing inference, the verifier MUST establish that the runtime enforces the approved starting state for this invocation and the approved update rules throughout the run. A fixed configuration pins the weights and adapter settings for the entire run. A base-only policy requires all adapters to remain inactive.</t></li>
+<li><t>When a later operation relies on a prediction, the verifier MUST link the prediction to the run that produced it and check that the starting state and any updates met the policy for that operation.</t></li></ul>
+<t>If a change falls outside the appraisal’s scope, the verifier MUST obtain fresh evidence or a fresh trusted result before accepting an operation that depends on the changed state.</t>
+<t>For example, tenant B requires each task to start from the base checkpoint. A snapshot adapted for tenant A fails that check even if both tenants approve the same update rule.</t>
+<t>An authority approves configuration A, replaces it with B, then approves A again. Both approvals of A have the same model digest.</t>
+<t>When policy requires rollback protection, the authority MUST advance an approval counter (the approval generation) on each change of approval and keep it in trusted state independent of model and verifier backups. Updates within an approval retain its generation. After any blocking replay commit and before returning the assertion, a verifier enforcing rollback protection MUST check that the challenge and appraisal both bind the operation to the current generation. If it cannot, it MUST reject the operation.</t>
+<t>A profile can convey evidence after the handshake, out of band, or through exported authenticators. For example, it can set report_data as follows.</t>
+<sourcecode>report_data = SHA-512(attestation_binding_input)</sourcecode>
+<t>When a separate verifier supplies attestation results, the deployment profile MUST specify the signer, audience, freshness limit, nonce or challenge, appraisal policy identifier, and channel binding. The receiving verifier MUST reject a result if any required value is missing or conflicts with local policy.</t>
+</section>
+<section anchor="verification-procedure" numbered="true"><name>Verification Procedure</name>
+<t>Select a binding profile allowed by local policy. Apply the grant checks below to each required grant and check the versions of each grant and its proof as a pair. A profile may, for example, accept a version 2 proof for a version 1 grant.</t>
+<ol><li><t>Verify the grant with a trusted policy-authority key.</t></li><li><t>Check the grant’s profile type and version, issuer, audience, algorithm, key status, iat, exp, grant ID, token type, and required authorization fields.</t></li><li><t>Determine endpoint_role and interaction_type from local policy and authenticated fields.</t></li><li><t>In Direct-Agent mode, verify the session proof with the Agent confirmation key or an explicitly authorized endpoint key. For a routed request, verify each proof assigned to this verifier under <xref target="gateway-routed-mode"/> with the key specified for its hop. In either mode, check each proof’s token type, profile type and version, protected headers, required claims, and time validity.</t></li><li><t>Check that the applicable grant or local policy authorizes each signer for the proof and endpoint_role in question.</t></li><li><t>Check that the authenticated endpoint is the expected peer for its hop (D0). Validate its credential or key under local TLS, PKIX, exported-authenticator, and key-status policy.</t></li><li><t>For each proof, recompute grant_hash from the exact bytes of the verified grant for its hop as specified in <xref target="session-proof-material"/>. Reject any proof whose grant_hash differs.</t></li><li><t>For each required session proof on a local connection, recompute the binding context and exporter-derived values using that connection. For a required binding on a hop the verifier cannot observe, verify the gateway’s signed observation and its link to this request on the local connection (<xref target="gateway-routed-mode"/>).</t></li><li><t>Compare each proof with the expected values for its hop (D2). Check aud, endpoint_role, interaction_type, accepted_endpoint_spki_sha256, tls_exporter_sha256, binding_context_sha256, verifier_nonce, and, when used, attempt_id. Check the attestation binder when required or present.</t></li><li><t>When attestation is required or used for acceptance, appraise the evidence or verify a trusted result (D1) and check the channel binding (D2) as specified in <xref target="attestation-appraisal-and-session-binding"/>.</t></li><li><t>Derive observed values only from verified material, including authenticated local request state.</t></li></ol>
+<t>Apply local policy.</t>
+<ol><li><t>Load the expected values for this interaction from local policy or authenticated application state.</t></li><li><t>Reject missing, ambiguous, non-canonical, or peer-supplied expected values.</t></li><li><t>For each required check from D3 through D7 (<xref target="acceptance-checks"/>), reject the request if an authenticated observation is missing or fails the profile’s comparison.</t></li><li><t>Check the target (D6) separately from the permissions (D7).</t></li></ol>
+<t>Effective authorization is the intersection of the capabilities the task requests, the grant for the operation permits, and local policy allows. Reject the request if any requested capability falls outside that intersection. Local policy determines whether to reject a grant with surplus capabilities or ignore the surplus. Surplus capabilities MUST NOT expand effective authorization.</t>
+<t>If an evaluator returns Permit, Deny, Indeterminate, or NotApplicable, only Permit satisfies a required check. Indeterminate means information is missing or evaluation failed. A binding profile that combines policy results MUST specify how to combine them and ensure they cover the same actor, request, and context.</t>
+<t>In a reverse request, the recipient asks the original caller to perform an operation. For reverse requests and authorization checkpoints on an existing channel, the binding profile MUST bind request_kind, message_direction, parent_invocation_id, and parent_task_ref into task_context. It MUST also bind authorized_reverse_operation when authorizing or reauthorizing a reverse operation. Other checkpoints omit that field.</t>
+<t>A callback on a new transport connection creates a new channel instance. The verifier MUST make a fresh acceptance decision and MUST bind the callback to the locally expected parent invocation and task.</t>
+<t>Complete all required replay reservations before releasing the assertion. For each reservation, the responsible verifier performs the atomic insertion. A verifier relying on another hop’s confirmation checks it under <xref target="gateway-routed-mode"/>.</t>
+<ul><li><t>A failed authentication or policy check before insertion leaves the one-shot value unused unless deployment policy requires consuming it to prevent probing. A confirmed transaction abort leaves no new reservation. A timeout alone does not establish an abort.</t></li><li><t>Atomically reserve the replay key with the retention period in <xref target="freshness-replay-rotation-and-revocation"/>. Reject the attempt if the key is already reserved.</t></li><li><t>For the mechanism used under <xref target="operational-and-performance-considerations"/>, the verifier MUST obtain positive confirmation that the reservation meets the applicable consistency and retention requirements before releasing the assertion. If confirmation is missing or insufficient, the verifier MUST withhold the assertion. It MUST NOT infer that the write failed or remove a possible reservation solely because confirmation was lost.</t></li>
+<li><t>If a later check or another reservation fails, reject the attempt and retain every committed reservation.</t></li></ul>
+<t>After all confirmations, check the status of grants and keys under <xref target="freshness-replay-rotation-and-revocation"/> and recheck any required approval generation (<xref target="attestation-appraisal-and-session-binding"/>). After the last blocking check and before release, recheck expiry and the age of each required status. If any check fails, the verifier MUST withhold the assertion and retain the reservations.</t>
+<t>The application uses only the accepted assertion (<xref target="accepted-assertion-output"/>).</t>
+<section anchor="minimal-positive-acceptance-case" numbered="true"><name>Positive Acceptance Example</name>
+<t>A billing Agent asks to read invoice 17. Its grant also permits updates. Local policy allows the verifier to ignore surplus capabilities, so effective_authorization contains only the read capability for this task and connection.</t>
+<t>The assertion expires at 12:30 UTC. At 12:00 the task moves to a connection whose proof expires at 12:10. At 12:05 it moves again. The third decision alone would allow access until 12:45, but the verifier carries forward the 12:10 expiry (<xref target="freshness-replay-rotation-and-revocation"/>).</t>
+<t>Consider a profile in which an update takes effect at the final read of each source. After the final issuer key check and before the final Agent key check, the verifier learns that the issuer key has been disabled. If all remaining checks succeed and the status information still meets the profile's age limits, the request can complete. The same verifier rejects a subsequent request that depends on the disabled key while it remains disabled.</t>
+<t>A binding profile's positive test vectors SHOULD specify the accepted assertion, where it may be used, and which claims remain unaccepted.</t>
+</section>
+<section anchor="minimal-negative-acceptance-cases" numbered="true"><name>Rejection Tests</name>
+<t>For the features they support, binding profiles and implementations test at least the cases below. The verifier rejects each request that fails verification. Where a case requires an operation record, the receiver enforces the rejection as specified in <xref target="operational-and-performance-considerations"/>. None of these cases permits a new execution or a repeat of an unresolved external call. An independently authorized status query can still succeed.</t>
+<ol spacing="normal">
+
+
+<li><t>The grant is valid, but the exporter hash differs from the one for this connection.</t></li>
+<li><t>The request presents a valid sender-constrained token without a session proof binding the grant to the accepted channel.</t></li>
+<li><t>The proof carries the hash of reserialized claims. It differs from the hash of the verified grant bytes.</t></li>
+<li><t>Peer metadata is the only source of the D3 service value for a valid endpoint identity.</t></li>
+<li><t>Two workers share a host. The grant and proof identify one, but only the other is authorized for this task (D4).</t></li>
+<li><t>A valid endpoint key is used in a role other than the one selected by local policy.</t></li>
+<li><t>The endpoint role is valid. The interaction_type differs from the type selected by local policy.</t></li>
+<li><t>The Agent handles two disputes over invoice 17. The grant and proof cover the first dispute, but the request concerns the second (D5).</t></li>
+<li><t>The actor and task match. The resource or operation differs from the expected target (D6).</t></li>
+<li><t>A valid exported authenticator belongs to a different TLS connection.</t></li>
+<li><t>A required attestation result has a valid signature but lacks a binding to the channel covered by the proof.</t></li>
+<li><t>The proof establishes only channel binding where local policy requires attestation.</t></li>
+<li><t>The appraisal covers the checkpoint alone. Policy also requires evidence that the runtime will enforce the approved update rule for this invocation.</t></li>
+<li><t>A later operation relies on a prediction made after test-time training. The appraisal covers the checkpoint alone, although policy also covers the updates.</t></li>
+<li><t>The Agent requests an update. The grant permits it, but local policy allows only reads (D7).</t></li>
+<li><t>A new proof for the same task, target, and channel changes the proof identifier and reuses a consumed verifier_nonce in the same replay namespace.</t></li>
+<li><t>The signed digest covers a refund of 10 units, but the received request is for 20 units.</t></li>
+<li><t>A fresh proof correctly binds a refund of 20 units. The same scoped operation identifier already names a refund of 10 units in the operation record.</t></li>
+<li><t>A reverse request on an active channel carries a valid proof that omits the binding to the locally expected parent invocation.</t></li>
+<li><t>A callback presents the parent channel's accepted session proof on a new channel instance.</t></li>
+<li><t>The client presents a continuation token on a replacement connection without a fresh channel binding.</t></li>
+<li><t>The downstream actor presents a matching parent task reference without a verified derived grant.</t></li>
+<li><t>Task transfer omits an inherited condition without verified replacement authorization.</t></li>
+<li><t>A signed audit record names the operation. The required authority grant is missing.</t></li>
+<li><t>External verification reports success with a required prerequisite still unresolved.</t></li>
+<li><t>An authenticated actor presents no evidence of the required human approval.</t></li>
+<li><t>The actor proves possession of a key. Policy also requires evidence that the creator cannot use that key, and none is supplied.</t></li>
+<li><t>The replay cache is unavailable for a one-shot, non-idempotent operation. The verifier cannot enforce single use of the nonce.</t></li>
+<li><t>The store inserts a reservation, but the verifier loses the reply and cannot confirm the insertion.</t></li>
+<li><t>The verifier receives fewer acknowledgements than the selected profile requires and has no other permitted means of confirmation.</t></li>
+<li><t>After failover the verifier cannot establish single use for a nonce whose reservation may still be active.</t></li>
+<li><t>The assertion expires while the verifier waits for confirmation. The verifier retains the reservation.</t></li>
+<li><t>A required key is disabled before its final status check and that check reports the change. The verifier retains the reservation.</t></li>
+<li><t>The status of a required grant exceeds the permitted age before release and the verifier cannot refresh it.</t></li>
+<li><t>An application requests a profile-authenticated identity for TLS 0-RTT data.</t></li>
+<li><t>The request identifies a gateway-authenticated endpoint as the final Agent without a gateway-routed binding profile.</t></li>
+<li><t>An authorized gateway signs a route assertion. Neither that assertion nor a separate proof binds the grant and request to the channel required by the profile.</t></li>
+<li><t>The gateway’s signed observation covers the same grant and request but is bound only to an earlier connection to the verifier.</t></li>
+<li><t>A restored replica has no record of a nonce. The verifier cannot establish whether the snapshot includes all outstanding reservations for the affected namespace and has no other authoritative source.</t></li>
+<li><t>A cache returns a key status immediately, but its last authoritative observation is older than the permitted maximum and cannot be refreshed.</t></li>
+<li><t>The profile prohibits acceptance after revocation takes effect at the authority. A key is revoked between a successful status read and the final decision.</t></li>
+<li><t>A routed request requires two reservations. A competing attempt already holds one of them. Test a conflict on each hop. Retain any reservation already committed. If the store confirms that a transaction covering both reservations aborted, it leaves no new reservation.</t></li>
+<li><t>The grant permits the actor to request delegation. The verified decision covers a child with read permission, but the request also asks for write permission. Also test a matching decision that exceeds the parent’s authority.</t></li>
+<li><t>A fresh proof covers the same refund identifier and digest. The receiver recorded the start of the refund but lost the reply from the payment service. The outcome remains unknown. The receiver refuses a second payment call.</t></li>
+
+</ol>
+<t>Test each applicable deadline immediately before, at, and immediately after the boundary using the profile's clock rules. Use separate attempts and include a valid control. Where the nonce and challenge have different lifetimes, check that a reservation made while both were valid still holds between the two deadlines and through the last instant at which a proof can be accepted, including any permitted clock tolerance.</t>
+</section>
+</section>
+<section anchor="freshness-replay-rotation-and-revocation" numbered="true"><name>Freshness, Replay, Rotation, and Revocation</name>
+<t>The earliest applicable deadline determines when the assertion expires.</t>
+<ul><li><t>the exp of each grant required for this acceptance;</t></li><li><t>the exp of each required session proof;</t></li><li><t>TLS endpoint credential or endpoint-key lifetime;</t></li><li><t>exported-authenticator certificate and validation lifetime;</t></li><li><t>the expiry of each gateway route assertion required for this acceptance;</t></li><li><t>attestation-result exp;</t></li><li><t>evidence challenge lifetime;</t></li><li><t>attestation collateral or TCB lifetime; and</t></li><li><t>local policy maximum TTL.</t></li></ul>
+<t>The verifier MUST recheck expiry after the last blocking check, including any replay commit or status refresh, and before returning the assertion. An expired assertion fails this check.</t>
+<t>The binding profile MUST specify whether the verifier nonce and the evidence challenge share a deadline, when nonce validity is checked, and whether the nonce deadline also limits the lifetime of the returned assertion. It MUST define how to handle equality at each deadline and any permitted clock tolerance, subject to the validity rules of the underlying credentials. When the nonce deadline limits the assertion, include it in the earliest applicable deadline above.</t>
+<t>After reserving a nonce, the verifier MUST protect the reservation until no proof using that nonce can be accepted, even if a later check fails. Retain it at least until the last applicable assertion, session proof, challenge, or nonce expires. The retention interval MUST cover any clock tolerance that extends possible acceptance. Reject the attempt if the store cannot retain it that long.</t>
+<t>The verifier rejects the attempt if a required freshness policy value is missing. Evidence without a trusted timestamp is acceptable only for the current challenge and authentication attempt.</t>
+<t>TLS resumption, reconnection, and transport replacement create a new channel instance.  The verifier MUST require a new channel binding and MUST NOT reuse the previous session proof or acceptance decision.  Profile-authenticated identity MUST NOT be returned for TLS 0-RTT data.</t>
+<t>If path or address migration preserves the connection, the verifier makes a fresh decision with a new verifier_nonce and proof bound to that connection. A binding profile supporting migration MUST define how to detect it and complete reacceptance before using an assertion again. Existing nonce reservations remain in force for their full lifetimes.</t>
+<t>A binding profile that supports session continuation MUST authenticate the application session state and bind it to the replacement channel before the application uses the assertion for the continued session.</t>
+<t>On continuation, the verifier makes a fresh decision under current grant validity, key status, and local policy. It MUST use the earlier of the previous assertion’s expiry and the expiry from the new decision. Credential renewal preserves the task state and its constraints. Changing the task, target, or delegation requires separate authorization.</t>
+<t>The verifier generates verifier_nonce. The binding profile MUST specify at least 128 bits of unpredictability, a bounded lifetime, and how the verifier enforces single use. If the verifier cannot enforce single use under <xref target="operational-and-performance-considerations"/>, it rejects the attempt.</t>
+<t>The verifier can assign an attempt_id for local lookup and diagnostics. A collision within the profile’s uniqueness scope causes rejection.</t>
+<t>When tasks share a connection, each accepted task binding MUST include its own task_context, target_context, verifier_nonce, and, when used, attempt_id.</t>
+<t>The replay key identifies verifier_nonce in the verifier or audience namespace specified by the binding profile. Changing any other value, including the task, channel, or proof identifier, MUST NOT make a consumed nonce usable again. A separate digest can support audit or request correlation.</t>
+<t>Key lookup and key caches MUST be scoped by the equivalent of:</t>
+<sourcecode>profile_version || token_type || issuer || audience || key_use ||
+alg || kty || kid || key_status || public_key_thumbprint</sourcecode>
+<t>A kid names a key only within that scope. At each required check, reject a key that is unknown, revoked, retired, stale, ambiguous, or used for the wrong purpose. Early invalidation requires separate revocation of grants, policy-authority keys, Agent confirmation keys, and endpoint keys.</t>
+<t>For each required grant and key status source, the binding profile MUST specify when the verifier checks status, how it establishes the age of that information, the maximum age at release, and when an update takes effect for an in-flight decision. Reading a cached copy does not reset its age. After replay confirmation, the verifier MUST check each required status under those rules. If it cannot establish that the rules hold at release, it MUST reject the request and retain the reservations.</t>
+<t>A verifier that has received a revocation can reject a request while another verifier still has an older view. A partition can delay notification indefinitely. For example, if all links recover and stay up, a system that delivers every pending notification eventually brings all verifiers up to date. An age limit bounds reliance on old information. It does not make updates visible to all verifiers at once. Independent reads of several sources do not establish a simultaneous view. A profile requiring a common observation point MUST specify how to establish it.</t>
+<t>A successful online status check can precede a revocation that takes effect before the final decision. A binding profile that prohibits acceptance after revocation takes effect at the authority MUST define how to order each acceptance decision with respect to that revocation across all verifiers in scope. For example, the authority can serialize each final decision with revocation and reject any subsequent use of the revoked credential. A verifier that cannot establish the required ordering MUST withhold the assertion. The rule concerns the decision, even if the response arrives later. <xref target="minimal-positive-acceptance-case"/> illustrates a profile that instead uses each source’s final read.</t>
+<t>Revocation of an application correlation value and revocation of a grant or key are independent operations. A binding profile that couples them MUST define the authenticated revocation event, scope, propagation rule, and failure behavior.</t>
+</section>
+<section anchor="canonical-policy-values" numbered="true"><name>Canonical Values and String Comparison</name>
+<t>Two display names can refer to the same workload. The verifier compares the canonical identifier.</t>
+<t>A policy authority, trusted registry, or local policy engine resolves aliases before issuance or comparison. At the final comparison the verifier MUST NOT rewrite a peer’s value to obtain a match, for example by changing the case of a URI path.</t>
+<t>Accept an alias only if it resolves to a single canonical reference in a pinned registry namespace and version. Reject missing, ambiguous, deprecated, or unsupported registry data.</t>
+<t>A verifier MUST NOT use natural language or a model-generated plan as an expected D3 through D7 value unless the binding profile and local policy define a deterministic path for canonicalization and approval.</t>
+<t>Profile constants, field names, and domain-separation strings defined here are ASCII. Compare decision-sensitive values only in the canonical form specified by the binding profile and local policy.</t>
+<t>Binding profiles SHOULD use opaque identifiers, URIs, or other canonical references for D3 through D7. A profile that permits non-ASCII strings in these decisions MUST define their encoding, normalization, comparison, case handling, and treatment of visually confusable strings. Display strings and natural-language text MUST NOT serve as policy keys without deterministic comparison rules.</t>
+</section>
+<section anchor="deployment-topologies" numbered="true"><name>Deployment Topologies</name>
+<section anchor="direct-agent-mode" numbered="true"><name>Direct-Agent Mode</name>
+<t>The actor or its endpoint signs the proof with the grant’s confirmation key or an explicitly authorized endpoint key. The verifier obtains the exporter from its connection to the Agent (<xref target="endpoint-roles-and-leaf-spki"/>).</t>
+</section>
+<section anchor="gateway-routed-mode" numbered="true"><name>Gateway-Routed Mode</name>
+<t>A proxy terminates mutual TLS and opens a second mutual TLS connection to the verifier. The verifier authenticates the proxy and derives its exporter from that second connection. To accept an actor or target identity through the proxy, the verifier MUST use a gateway-routed binding profile and a route authorized by local policy.</t>
+<t>A route assertion is the gateway’s signed statement about a request and its route. If the selected mode requires an assertion, the verifier MUST reject a request with a missing or invalid one, even if it accepts direct requests elsewhere. A client can compare the advertised and configured modes before sending a task.</t>
+<t>Agents B and C share a gateway. A signed route to C fails if the grant permits only B. Even if the grant permits both, C rejects a request bound to B. A route assertion MUST NOT expand the authority allowed by the grant or local policy.</t>
+<t>For each hop requiring a session proof, the profile MUST identify who verifies it, which message carries it, and which key may sign it. The gateway can use a route-signing key distinct from its TLS key. A route assertion can serve as the proof if it meets <xref target="session-proof-material"/> and binds the verified grant and request to that hop’s channel.</t>
+<t>If the route assertion and proof for a hop are separate, the verifier MUST verify their cryptographic link to the same grant, request, and attempt for that hop. For a required binding on a hop the verifier cannot observe, the gateway MUST sign the result of its checks and bind it to this request on the verifier’s connection. The verifier checks that link and evaluates the signed result under <xref target="accepted-assertion-output"/>.</t>
+<t>For each required replay reservation, the binding profile MUST identify the responsible verifier, the replay namespace, and how the accepting verifier confirms the reservation for this attempt. If the accepting verifier relies on a gateway’s confirmation, the signed result MUST bind that confirmation to the corresponding proof or route assertion and the current request. Confirmation for one hop cannot substitute for a required confirmation on another hop.</t>
+<t>For example, if only the actor-to-gateway hop requires a session proof, the gateway verifies it. The backend verifies the gateway’s signed result and its binding to the current request and connection. This satisfies <xref target="core-invariant"/> without a second session proof.</t>
+<t>If the profile requires end-to-end proof of possession, the backend also verifies the actor’s original proof. Otherwise, the backend can accept the gateway’s route assertion as delegated authority only if both the profile and local policy permit it.</t>
+<t>A gateway-routed binding profile MUST define:</t>
+<ul><li><t>which hops require a session proof (actor to gateway, gateway to verifier, both, or another authenticated path);</t></li><li><t>whether downstream actor holder-of-key proof is required end-to-end or whether a gateway route assertion is accepted as delegated authority;</t></li><li><t>the gateway route assertion signer, audience, expiry, nonce, route, tenant or authority partition, downstream actor, target, interaction type, binding context, and replay key;</t></li><li><t>which claims and payloads the gateway is allowed to see, transform, or withhold;</t></li><li><t>how the verifier resolves differences between the route assertion and the grant under <xref target="verification-procedure"/>; and</t></li><li><t>how local policy detects a missing, stale, or replayed assertion or a mismatch in route, tenant, task, actor, or target, and rejects the request.</t></li></ul>
+<t>A gateway that exchanges tokens can use OAuth 2.0 Token Exchange <xref target="RFC8693"/>.</t>
+<t>If different hops use different grants, the binding profile MUST identify the grant for the requested operation and specify how the verifier checks the authority for each hop and its link to that operation. For exchanged or derived grants, the verifier MUST also check the derivation under <xref target="grant-and-authority-material"/>. Permission to use a route alone does not authorize the actor to delegate a task.</t>
+<t>For example, a gateway acting for Alice asks to delegate a review to Bob through a separate routing gateway. A profile requiring proofs on both hops checks each proof against its own channel and nonce and links the signed observations to the same request. The application records Alice as the responsible person and the submitting gateway as the actor. If its rules keep Alice responsible until a transfer, offering Bob the review does not transfer that responsibility. The application checks the authority to delegate separately. It needs additional evidence if Alice’s approval is required.</t>
+</section>
+</section>
+<section anchor="privacy-considerations" numbered="true"><name>Privacy Considerations</name>
+<t>Stable identifiers can link an actor’s requests across services. Deployments SHOULD limit correlation with pairwise or audience-scoped identifiers, short lifetimes, selective disclosure or reference tokens, and minimal logging.</t>
+<t>Attestation evidence can identify a device. Profiles carrying evidence or detailed results SHOULD consider the same disclosure controls.</t>
+<t>When an Agent acts for a person or organization, deployment profiles SHOULD support short-lived grants and audience-scoped disclosure. Where practical, they SHOULD let that party choose which authorities to trust and how to disclose claims. Profiles SHOULD distinguish security requirements from claims supplied for convenience.</t>
+<t>Deployment profiles SHOULD assess whether that party can exercise those choices and control disclosure. Privacy analysis also covers what intermediaries see and whether participation requires a gatekeeper or pervasive monitoring <xref target="RFC6973"/> <xref target="RFC7258"/> <xref target="RFC9518"/>.</t>
+<t>Routine logs can link an actor’s tasks across sessions. Following the data minimization guidance in <xref target="RFC6973" section="6.1"/>, deployments SHOULD NOT log full grants, session proofs, key fingerprints, attestation evidence, tenant IDs, task IDs, capability references, route assertion IDs, or replay keys unless needed for security audit. When logging is required, deployments SHOULD limit retention and access and redact sensitive data.</t>
+
+<t>The task_context can reveal who the customer is or what they requested. Binding profiles SHOULD use a reference or hash when intermediaries or logs do not need the full value.</t>
+<t>Application correlation values and parent-child relationships can link activity across domains even when payloads are hidden. Binding profiles SHOULD use audience-scoped values and disclose parent-child relationships only to parties that need them.</t>
+<t>Intermediaries SHOULD receive only what they need for their role. A gateway-routed profile SHOULD specify which identity, task, attestation, and capability fields each intermediary can see.</t>
+</section>
+<section anchor="operational-and-performance-considerations" numbered="true"><name>Caching, Replay Commit, and Operation Recovery</name>
+<t>Verified grants, session proofs, attestation evidence, authorization decisions, and verification results MUST NOT be cached as acceptance evidence for a later channel instance or request.</t>
+<t>By default, an HTTP server sends Cache-Control: no-store on responses that carry profile evidence or depend on an acceptance decision (<xref target="RFC9111" section="5.2.2.5"/>). Vary cannot distinguish requests with identical headers on different TLS connections.</t>
+<t>Implementations can cache inputs such as trusted keys, key status, parsed local policy, and endpoint key or grant hashes. Scope entries by local policy and the key lookup fields in <xref target="freshness-replay-rotation-and-revocation"/>. A cached input MUST NOT expand effective authorization or prove acceptance of another request or connection.</t>
+<section anchor="replay-recovery"><name>Replay State During Failover and Recovery</name>
+<t>For one-shot or non-idempotent operations, verifiers accepting the same replay key SHOULD share a strongly consistent replay-commit mechanism. During a partition, only verifiers that can enforce single use across the entire replay namespace and meet the profile’s consistency and retention requirements can accept requests. If the designated mechanism cannot meet those requirements or is unreachable, the verifier MUST fail closed unless the request is idempotent and local policy permits an alternative that meets those requirements.</t>
+<t>A binding profile that permits failover or restoration MUST identify the failures and recovery procedures under which reservations remain effective, including the number and sequence of failures it tolerates before repair. A verifier MUST withhold acceptance in an affected namespace until it can enforce single use for every outstanding reservation. It MUST NOT rely on the absence of a key in a restored copy until it has established that the copy covers the relevant reservations.</t>
+<t>An acknowledgement from one replica does not establish that a different replica selected as the new primary holds the reservation.</t>
+<t>For example, consider a store with three replicas. It serializes reservations for a key. In one atomic step it checks two eligible replicas and writes the reservation durably to both only if neither holds it. Any pair shares a member with the pair that recorded the reservation. A restored member can lose the record. The store tracks restored replicas independently of their snapshots. It excludes each restored replica until it can copy the outstanding reservations from an eligible pair and readmit the replica in one atomic step. This can leave too few replicas to make a decision.</t>
+<t>In this example, retention holds while at most one replica at a time has lost its state and still needs repair. If both copies of the reservation are lost before repair, refusing new requests can still prevent a second acceptance. Refusal does not recover the record or satisfy the retention requirement in <xref target="freshness-replay-rotation-and-revocation"/>. The core profile guarantees neither uninterrupted service during partitions nor survival of reservations after arbitrary storage loss.</t>
+<t>Multi-region deployments SHOULD bound the replay window, assign each key to a region, or shard keys so the requester cannot select a less protected verifier. Replay commit MUST precede release of the accepted assertion (<xref target="verification-procedure"/>). The application MUST NOT use this profile to authorize a side effect before that decision.</t>
+</section>
+<section anchor="operation-recovery"><name>Retries and Result Recovery</name>
+<t>A refund succeeds, the response is lost, and the receiver restores a backup made before the refund. The client reconnects with a fresh nonce. Treating the retry as a new refund would pay the customer twice.</t>
+<t>A binding profile supporting retries or result recovery MUST distinguish the operation from each authentication attempt. It defines the operation identifier’s namespace, the canonical request digest, and who may retry or retrieve the result.</t>
+<t>In such a profile, the session proof for the initial execution request and each retry MUST bind the scoped operation identifier and request digest, for example through task_context. Before acceptance, the receiver recomputes the digest over the application request, excluding per-attempt values such as the nonce and proof. A mismatch with the bound digest fails verification.</t>
+<t>A retry keeps the identifier and digest but uses a fresh verifier_nonce and proof. The receiver MUST reject reuse of the identifier with a different digest.</t>
+<t>The binding profile MUST identify the component that compares the scoped identifier and digest with the operation record and specify how the receiver enforces that decision before starting the operation. A valid proof for a new attempt does not resolve a conflict with a previously recorded digest.</t>
+<t>For a non-idempotent operation under such a profile, the receiver MUST allow at most one request to start the operation, even if concurrent requests carry different valid nonces. It can reserve the replay key, operation identifier, and digest in one transaction.</t>
+<t>The receiver answers later status or result queries from the operation record. Before answering each query, even to report work in progress, it MUST obtain a fresh decision authorizing disclosure of that operation’s result or status to the caller under current local policy. Returning a stored result MUST preserve the original attribution and MUST NOT start the operation again.</t>
+<t>A profile permitting non-idempotent retries MUST specify how long an identifier is valid for starting the operation and how to enforce that limit after discarding the record. Until the identifier expires, the receiver MUST retain or be able to recover enough information to prevent a second start. After expiry it MUST reject any attempt to start the operation under that identifier.</t>
+</section>
+<section anchor="external-effects"><name>External Effects</name>
+<t>A receiver records the start of a refund and then calls a payment service. It can stop just before the call or just after the service pays the refund. On restart the local record can be identical in both cases. Neither a missing receipt nor a lost reply establishes whether the service paid.</t>
+<t>If a non-idempotent operation may already have started, the receiver MUST consult an authoritative operation record before retrying it. While the external effect is unknown, the receiver MUST treat the outcome as indeterminate and MUST NOT repeat the external call.</t>
+<t>An application MUST NOT start a new operation after its assertion expires. If the assertion expires after reservation and the receiver knows that dispatch has not begun, it skips the call and records that the operation did not run. If the call may already have been sent, expiry does not resolve the outcome.</t>
+<t>Limiting an operation to one start does not ensure that its effect occurs. A binding profile that promises exactly one external effect per operation MUST specify how the service prevents duplicate effects and under what delivery, recovery, and authorization conditions the effect eventually occurs. This exactly-once guarantee applies to a scoped operation identifier and its bound request digest. It does not follow from replay_commit.</t>
+<t>For example, a service can record the start and enqueue one authorized command in a single durable transaction. Within that service, the component applying the effect atomically checks the operation identifier and digest, applies the effect once, and records a durable receipt. On redelivery it checks that the digest matches and returns the stored receipt without applying the effect again. It retains that record across recovery for as long as another delivery is possible. A separate local record followed by a remote call does not provide that atomicity.</t>
+<t>This example assumes that authorization remains valid, workers restart after failures, and a delivery that becomes possible repeatedly eventually succeeds. Otherwise, failures just before each delivery can prevent the effect indefinitely. For the caller to learn the outcome, the receiver also needs to obtain and record the receipt. The example does not authorize the caller to repeat an unresolved external call.</t>
+</section>
+</section>
+<section anchor="security-considerations" numbered="true"><name>Security Considerations</name>
+<t>JWT- or JWS-based binding profiles MUST follow <xref target="RFC8725"/>, including issuer and subject validation, audience validation, algorithm verification, explicit typing when applicable, and mutually exclusive validation rules for different token types.</t>
+<t>TLS deployments rely on <xref target="RFC9846"/> and the deployment recommendations in <xref target="RFC9325"/>. Local policy selects the trust roots for the deployment.</t>
+<section anchor="diagnostics" numbered="true"><name>Diagnostics</name>
+<t>Diagnostics SHOULD record the check, field, and error class. They SHOULD NOT echo raw peer values.</t>
+<t>Local diagnostics SHOULD distinguish a failed check from missing input, an unsupported verifier capability, or a check left untried. Each prevents acceptance if the check is required. External responses can group these reasons under the disclosure policy.</t>
+<t>For text fields, implementations SHOULD reject invalid UTF-8, CRLF, control characters, and HTML delimiters unless the field’s encoding and canonicalization rules explicitly allow them.</t>
+<t>Diagnostic classes SHOULD remain stable enough to test D0 through D7 (<xref target="acceptance-checks"/>), replay, and context diversion. External responses SHOULD avoid revealing whether a supplied identifier or reference exists.</t>
+</section>
+</section>
+<section anchor="iana-considerations" numbered="true"><name>IANA Considerations</name>
+<t>This document makes no IANA requests. <xref target="context-and-exporter-construction"/> describes how to select an exporter label under <xref target="RFC9847"/>.</t>
+</section>
+</middle>
+<back>
+<references><name>References</name>
+<references><name>Normative References</name>
+<reference anchor="I-D.ietf-oauth-identity-assertion-authz-grant" target="https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06">
+<front><title>Identity Assertion JWT Authorization Grant</title><author initials="A." surname="Parecki" fullname="Aaron Parecki"/><author initials="K." surname="McGuinness" fullname="Karl McGuinness"/><author initials="B." surname="Campbell" fullname="Brian Campbell"/><date year="2026" month="October" day="31"/></front>
+<seriesInfo name="Internet-Draft" value="draft-ietf-oauth-identity-assertion-authz-grant-06"/>
+</reference>
+<reference anchor="RFC2119" target="https://www.rfc-editor.org/info/rfc2119" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.2119.xml">
+  <front>
+    <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+    <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+    <date month="March" year="1997"/>
+    <abstract>
+      <t>In many standards track documents several words are used to signify the requirements in the specification. These words are often capitalized. This document defines these words as they should be interpreted in IETF documents. This document specifies an Internet Best Current Practices for the Internet Community, and requests discussion and suggestions for improvements.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="BCP" value="14"/>
+  <seriesInfo name="RFC" value="2119"/>
+  <seriesInfo name="DOI" value="10.17487/RFC2119"/>
+</reference>
+<reference anchor="RFC8174" target="https://www.rfc-editor.org/info/rfc8174" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8174.xml">
+  <front>
+    <title>Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words</title>
+    <author fullname="B. Leiba" initials="B." surname="Leiba"/>
+    <date month="May" year="2017"/>
+    <abstract>
+      <t>RFC 2119 specifies common key words that may be used in protocol specifications. This document aims to reduce the ambiguity by clarifying that only UPPERCASE usage of the key words have the defined special meanings.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="BCP" value="14"/>
+  <seriesInfo name="RFC" value="8174"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8174"/>
+</reference>
+<reference anchor="RFC5280" target="https://www.rfc-editor.org/info/rfc5280" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.5280.xml">
+  <front>
+    <title>Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile</title>
+    <author fullname="D. Cooper" initials="D." surname="Cooper"/>
+    <author fullname="S. Santesson" initials="S." surname="Santesson"/>
+    <author fullname="S. Farrell" initials="S." surname="Farrell"/>
+    <author fullname="S. Boeyen" initials="S." surname="Boeyen"/>
+    <author fullname="R. Housley" initials="R." surname="Housley"/>
+    <author fullname="W. Polk" initials="W." surname="Polk"/>
+    <date month="May" year="2008"/>
+    <abstract>
+      <t>This memo profiles the X.509 v3 certificate and X.509 v2 certificate revocation list (CRL) for use in the Internet. An overview of this approach and model is provided as an introduction. The X.509 v3 certificate format is described in detail, with additional information regarding the format and semantics of Internet name forms. Standard certificate extensions are described and two Internet-specific extensions are defined. A set of required certificate extensions is specified. The X.509 v2 CRL format is described in detail along with standard and Internet-specific extensions. An algorithm for X.509 certification path validation is described. An ASN.1 module and examples are provided in the appendices. [STANDARDS-TRACK]</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="5280"/>
+  <seriesInfo name="DOI" value="10.17487/RFC5280"/>
+</reference>
+<reference anchor="RFC6234" target="https://www.rfc-editor.org/info/rfc6234" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.6234.xml">
+  <front>
+    <title>US Secure Hash Algorithms (SHA and SHA-based HMAC and HKDF)</title>
+    <author fullname="D. Eastlake 3rd" initials="D." surname="Eastlake 3rd"/>
+    <author fullname="T. Hansen" initials="T." surname="Hansen"/>
+    <date month="May" year="2011"/>
+    <abstract>
+      <t>Federal Information Processing Standard, FIPS</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="6234"/>
+  <seriesInfo name="DOI" value="10.17487/RFC6234"/>
+</reference>
+<reference anchor="RFC7800" target="https://www.rfc-editor.org/info/rfc7800" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.7800.xml">
+  <front>
+    <title>Proof-of-Possession Key Semantics for JSON Web Tokens (JWTs)</title>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <date month="April" year="2016"/>
+    <abstract>
+      <t>This specification describes how to declare in a JSON Web Token (JWT) that the presenter of the JWT possesses a particular proof-of- possession key and how the recipient can cryptographically confirm proof of possession of the key by the presenter. Being able to prove possession of a key is also sometimes described as the presenter being a holder-of-key.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="7800"/>
+  <seriesInfo name="DOI" value="10.17487/RFC7800"/>
+</reference>
+<reference anchor="RFC8392" target="https://www.rfc-editor.org/info/rfc8392" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8392.xml">
+  <front>
+    <title>CBOR Web Token (CWT)</title>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <author fullname="E. Wahlstroem" initials="E." surname="Wahlstroem"/>
+    <author fullname="S. Erdtman" initials="S." surname="Erdtman"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <date month="May" year="2018"/>
+    <abstract>
+      <t>CBOR Web Token (CWT) is a compact means of representing claims to be transferred between two parties. The claims in a CWT are encoded in the Concise Binary Object Representation (CBOR), and CBOR Object Signing and Encryption (COSE) is used for added application-layer security protection. A claim is a piece of information asserted about a subject and is represented as a name/value pair consisting of a claim name and a claim value. CWT is derived from JSON Web Token (JWT) but uses CBOR rather than JSON.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="8392"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8392"/>
+</reference>
+<reference anchor="RFC9846" target="https://www.rfc-editor.org/info/rfc9846" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9846.xml">
+  <front>
+    <title>The Transport Layer Security (TLS) Protocol Version 1.3</title>
+    <author fullname="E. Rescorla" initials="E." surname="Rescorla"/>
+    <date month="July" year="2026"/>
+    <abstract>
+      <t>This document specifies version 1.3 of the Transport Layer Security (TLS) protocol. TLS allows client/server applications to communicate over the Internet in a way that is designed to prevent eavesdropping, tampering, and message forgery.</t>
+      <t>This document obsoletes RFC 8446, which specified TLS 1.3. This document obsoletes RFC 5246 (specifying TLS 1.2) and RFCs 5077, 6961, 7627, and 8422, all of which pertain to TLS 1.2 or earlier, and updates RFCs 5705 and 6066. This document also specifies new requirements for TLS 1.2 implementations.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9846"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9846"/>
+</reference>
+<reference anchor="RFC8725" target="https://www.rfc-editor.org/info/rfc8725" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8725.xml">
+  <front>
+    <title>JSON Web Token Best Current Practices</title>
+    <author fullname="Y. Sheffer" initials="Y." surname="Sheffer"/>
+    <author fullname="D. Hardt" initials="D." surname="Hardt"/>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <date month="February" year="2020"/>
+    <abstract>
+      <t>JSON Web Tokens, also known as JWTs, are URL-safe JSON-based security tokens that contain a set of claims that can be signed and/or encrypted. JWTs are being widely used and deployed as a simple security token format in numerous protocols and applications, both in the area of digital identity and in other application areas. This Best Current Practices document updates RFC 7519 to provide actionable guidance leading to secure implementation and deployment of JWTs.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="BCP" value="225"/>
+  <seriesInfo name="RFC" value="8725"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8725"/>
+</reference>
+<reference anchor="RFC8747" target="https://www.rfc-editor.org/info/rfc8747" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8747.xml">
+  <front>
+    <title>Proof-of-Possession Key Semantics for CBOR Web Tokens (CWTs)</title>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <author fullname="L. Seitz" initials="L." surname="Seitz"/>
+    <author fullname="G. Selander" initials="G." surname="Selander"/>
+    <author fullname="S. Erdtman" initials="S." surname="Erdtman"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <date month="March" year="2020"/>
+    <abstract>
+      <t>This specification describes how to declare in a CBOR Web Token (CWT) (which is defined by RFC 8392) that the presenter of the CWT possesses a particular proof-of-possession key. Being able to prove possession of a key is also sometimes described as being the holder-of-key. This specification provides equivalent functionality to "Proof-of-Possession Key Semantics for JSON Web Tokens (JWTs)" (RFC 7800) but using Concise Binary Object Representation (CBOR) and CWTs rather than JavaScript Object Notation (JSON) and JSON Web Tokens (JWTs).</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="8747"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8747"/>
+</reference>
+<reference anchor="RFC8949" target="https://www.rfc-editor.org/info/rfc8949" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8949.xml">
+  <front>
+    <title>Concise Binary Object Representation (CBOR)</title>
+    <author fullname="C. Bormann" initials="C." surname="Bormann"/>
+    <author fullname="P. Hoffman" initials="P." surname="Hoffman"/>
+    <date month="December" year="2020"/>
+    <abstract>
+      <t>The Concise Binary Object Representation (CBOR) is a data format whose design goals include the possibility of extremely small code size, fairly small message size, and extensibility without the need for version negotiation. These design goals make it different from earlier binary serializations such as ASN.1 and MessagePack.</t>
+      <t>This document obsoletes RFC 7049, providing editorial improvements, new details, and errata fixes while keeping full compatibility with the interchange format of RFC 7049. It does not create a new version of the format.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="STD" value="94"/>
+  <seriesInfo name="RFC" value="8949"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8949"/>
+</reference>
+<reference anchor="RFC9052" target="https://www.rfc-editor.org/info/rfc9052" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9052.xml">
+  <front>
+    <title>CBOR Object Signing and Encryption (COSE): Structures and Process</title>
+    <author fullname="J. Schaad" initials="J." surname="Schaad"/>
+    <date month="August" year="2022"/>
+    <abstract>
+      <t>Concise Binary Object Representation (CBOR) is a data format designed for small code size and small message size. There is a need to be able to define basic security services for this data format. This document defines the CBOR Object Signing and Encryption (COSE) protocol. This specification describes how to create and process signatures, message authentication codes, and encryption using CBOR for serialization. This specification additionally describes how to represent cryptographic keys using CBOR.</t>
+      <t>This document, along with RFC 9053, obsoletes RFC 8152.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="STD" value="96"/>
+  <seriesInfo name="RFC" value="9052"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9052"/>
+</reference>
+<reference anchor="RFC9261" target="https://www.rfc-editor.org/info/rfc9261" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9261.xml">
+  <front>
+    <title>Exported Authenticators in TLS</title>
+    <author fullname="N. Sullivan" initials="N." surname="Sullivan"/>
+    <date month="July" year="2022"/>
+    <abstract>
+      <t>This document describes a mechanism that builds on Transport Layer Security (TLS) or Datagram Transport Layer Security (DTLS) and enables peers to provide proof of ownership of an identity, such as an X.509 certificate. This proof can be exported by one peer, transmitted out of band to the other peer, and verified by the receiving peer.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9261"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9261"/>
+</reference>
+<reference anchor="RFC9325" target="https://www.rfc-editor.org/info/rfc9325" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9325.xml">
+  <front>
+    <title>Recommendations for Secure Use of Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)</title>
+    <author fullname="Y. Sheffer" initials="Y." surname="Sheffer"/>
+    <author fullname="P. Saint-Andre" initials="P." surname="Saint-Andre"/>
+    <author fullname="T. Fossati" initials="T." surname="Fossati"/>
+    <date month="November" year="2022"/>
+    <abstract>
+      <t>Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS) are used to protect data exchanged over a wide range of application protocols and can also form the basis for secure transport protocols. Over the years, the industry has witnessed several serious attacks on TLS and DTLS, including attacks on the most commonly used cipher suites and their modes of operation. This document provides the latest recommendations for ensuring the security of deployed services that use TLS and DTLS. These recommendations are applicable to the majority of use cases.</t>
+      <t>RFC 7525, an earlier version of the TLS recommendations, was published when the industry was transitioning to TLS 1.2. Years later, this transition is largely complete, and TLS 1.3 is widely available. This document updates the guidance given the new environment and obsoletes RFC 7525. In addition, this document updates RFCs 5288 and 6066 in view of recent attacks.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="BCP" value="195"/>
+  <seriesInfo name="RFC" value="9325"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9325"/>
+</reference>
+<reference anchor="RFC9334" target="https://www.rfc-editor.org/info/rfc9334" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9334.xml">
+  <front>
+    <title>Remote ATtestation procedureS (RATS) Architecture</title>
+    <author fullname="H. Birkholz" initials="H." surname="Birkholz"/>
+    <author fullname="D. Thaler" initials="D." surname="Thaler"/>
+    <author fullname="M. Richardson" initials="M." surname="Richardson"/>
+    <author fullname="N. Smith" initials="N." surname="Smith"/>
+    <author fullname="W. Pan" initials="W." surname="Pan"/>
+    <date month="January" year="2023"/>
+    <abstract>
+      <t>In network protocol exchanges, it is often useful for one end of a communication to know whether the other end is in an intended operating state. This document provides an architectural overview of the entities involved that make such tests possible through the process of generating, conveying, and evaluating evidentiary Claims. It provides a model that is neutral toward processor architectures, the content of Claims, and protocols.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9334"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9334"/>
+</reference>
+<reference anchor="RFC9421" target="https://www.rfc-editor.org/info/rfc9421" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9421.xml">
+  <front>
+    <title>HTTP Message Signatures</title>
+    <author fullname="A. Backman" initials="A." role="editor" surname="Backman"/>
+    <author fullname="J. Richer" initials="J." role="editor" surname="Richer"/>
+    <author fullname="M. Sporny" initials="M." surname="Sporny"/>
+    <date month="February" year="2024"/>
+    <abstract>
+      <t>This document describes a mechanism for creating, encoding, and verifying digital signatures or message authentication codes over components of an HTTP message. This mechanism supports use cases where the full HTTP message may not be known to the signer and where the message may be transformed (e.g., by intermediaries) before reaching the verifier. This document also describes a means for requesting that a signature be applied to a subsequent HTTP message in an ongoing HTTP exchange.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9421"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9421"/>
+</reference>
+<reference anchor="RFC9449" target="https://www.rfc-editor.org/info/rfc9449" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9449.xml">
+  <front>
+    <title>OAuth 2.0 Demonstrating Proof of Possession (DPoP)</title>
+    <author fullname="D. Fett" initials="D." surname="Fett"/>
+    <author fullname="B. Campbell" initials="B." surname="Campbell"/>
+    <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+    <author fullname="T. Lodderstedt" initials="T." surname="Lodderstedt"/>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <author fullname="D. Waite" initials="D." surname="Waite"/>
+    <date month="September" year="2023"/>
+    <abstract>
+      <t>This document describes a mechanism for sender-constraining OAuth 2.0 tokens via a proof-of-possession mechanism on the application level. This mechanism allows for the detection of replay attacks with access and refresh tokens.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9449"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9449"/>
+</reference>
+<reference anchor="RFC9530" target="https://www.rfc-editor.org/info/rfc9530" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9530.xml">
+  <front>
+    <title>Digest Fields</title>
+    <author fullname="R. Polli" initials="R." surname="Polli"/>
+    <author fullname="L. Pardue" initials="L." surname="Pardue"/>
+    <date month="February" year="2024"/>
+    <abstract>
+      <t>This document defines HTTP fields that support integrity digests. The Content-Digest field can be used for the integrity of HTTP message content. The Repr-Digest field can be used for the integrity of HTTP representations. Want-Content-Digest and Want-Repr-Digest can be used to indicate a sender's interest and preferences for receiving the respective Integrity fields.</t>
+      <t>This document obsoletes RFC 3230 and the Digest and Want-Digest HTTP fields.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9530"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9530"/>
+</reference>
+</references>
+<references><name>Informative References</name>
+<reference anchor="ASB-Vector" target="https://github.com/ToppyMicroServices/agents-secure-binding/blob/6e6acd55f3ae6f2b41a9cfb724ca5bdb60e70e83/interop/draft06-v2/verify_context_vector.py">
+  <front>
+    <title>Agents Secure Binding: Appendix B Context Vector Verifier</title>
+    <author><organization>Agents Secure Binding project</organization></author>
+    <date year="2026" month="November" day="21"/>
+  </front>
+</reference>
+<reference anchor="TTT" target="https://proceedings.mlr.press/v119/sun20b.html">
+  <front>
+    <title>Test-Time Training with Self-Supervision for Generalization under Distribution Shifts</title>
+    <author initials="Y." surname="Sun" fullname="Yu Sun"/>
+    <author initials="X." surname="Wang" fullname="Xiaolong Wang"/>
+    <author initials="Z." surname="Liu" fullname="Zhuang Liu"/>
+    <author initials="J." surname="Miller" fullname="John Miller"/>
+    <author initials="A." surname="Efros" fullname="Alexei Efros"/>
+    <author initials="M." surname="Hardt" fullname="Moritz Hardt"/>
+    <date month="July" year="2020"/>
+  </front>
+  <seriesInfo name="Proceedings of Machine Learning Research" value="119, pp. 9229-9248"/>
+</reference>
+<reference anchor="I-D.schrock-ep-authority-introduction" target="https://datatracker.ietf.org/doc/html/draft-schrock-ep-authority-introduction-03">
+<front><title>Authority Documents and Scoped Authority for Agent-Action Evidence</title><author initials="I." surname="Schrock" fullname="Iman Schrock"/><date year="2026" month="August" day="4"/></front>
+<seriesInfo name="Internet-Draft" value="draft-schrock-ep-authority-introduction-03"/>
+</reference>
+<reference anchor="RFC5056" target="https://www.rfc-editor.org/info/rfc5056" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.5056.xml">
+  <front>
+    <title>On the Use of Channel Bindings to Secure Channels</title>
+    <author fullname="N. Williams" initials="N." surname="Williams"/>
+    <date month="November" year="2007"/>
+    <abstract>
+      <t>The concept of channel binding allows applications to establish that the two end-points of a secure channel at one network layer are the same as at a higher layer by binding authentication at the higher layer to the channel at the lower layer. This allows applications to delegate session protection to lower layers, which has various performance benefits.</t>
+      <t>This document discusses and formalizes the concept of channel binding to secure channels. [STANDARDS-TRACK]</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="5056"/>
+  <seriesInfo name="DOI" value="10.17487/RFC5056"/>
+</reference>
+<reference anchor="RFC5705" target="https://www.rfc-editor.org/info/rfc5705" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.5705.xml">
+  <front>
+    <title>Keying Material Exporters for Transport Layer Security (TLS)</title>
+    <author fullname="E. Rescorla" initials="E." surname="Rescorla"/>
+    <date month="March" year="2010"/>
+    <abstract>
+      <t>A number of protocols wish to leverage Transport Layer Security (TLS) to perform key establishment but then use some of the keying material for their own purposes. This document describes a general mechanism for allowing that. [STANDARDS-TRACK]</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="5705"/>
+  <seriesInfo name="DOI" value="10.17487/RFC5705"/>
+</reference>
+<reference anchor="RFC6973" target="https://www.rfc-editor.org/info/rfc6973" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.6973.xml">
+  <front>
+    <title>Privacy Considerations for Internet Protocols</title>
+    <author fullname="A. Cooper" initials="A." surname="Cooper"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <author fullname="B. Aboba" initials="B." surname="Aboba"/>
+    <author fullname="J. Peterson" initials="J." surname="Peterson"/>
+    <author fullname="J. Morris" initials="J." surname="Morris"/>
+    <author fullname="M. Hansen" initials="M." surname="Hansen"/>
+    <author fullname="R. Smith" initials="R." surname="Smith"/>
+    <date month="July" year="2013"/>
+    <abstract>
+      <t>This document offers guidance for developing privacy considerations for inclusion in protocol specifications. It aims to make designers, implementers, and users of Internet protocols aware of privacy-related design choices. It suggests that whether any individual RFC warrants a specific privacy considerations section will depend on the document's content.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="6973"/>
+  <seriesInfo name="DOI" value="10.17487/RFC6973"/>
+</reference>
+<reference anchor="RFC7258" target="https://www.rfc-editor.org/info/rfc7258" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.7258.xml">
+  <front>
+    <title>Pervasive Monitoring Is an Attack</title>
+    <author fullname="S. Farrell" initials="S." surname="Farrell"/>
+    <author fullname="H. Tschofenig" initials="H." surname="Tschofenig"/>
+    <date month="May" year="2014"/>
+    <abstract>
+      <t>Pervasive monitoring is a technical attack that should be mitigated in the design of IETF protocols, where possible.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="BCP" value="188"/>
+  <seriesInfo name="RFC" value="7258"/>
+  <seriesInfo name="DOI" value="10.17487/RFC7258"/>
+</reference>
+<reference anchor="RFC8693" target="https://www.rfc-editor.org/info/rfc8693" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.8693.xml">
+  <front>
+    <title>OAuth 2.0 Token Exchange</title>
+    <author fullname="M. Jones" initials="M." surname="Jones"/>
+    <author fullname="A. Nadalin" initials="A." surname="Nadalin"/>
+    <author fullname="B. Campbell" initials="B." role="editor" surname="Campbell"/>
+    <author fullname="J. Bradley" initials="J." surname="Bradley"/>
+    <author fullname="C. Mortimore" initials="C." surname="Mortimore"/>
+    <date month="January" year="2020"/>
+    <abstract>
+      <t>This specification defines a protocol for an HTTP- and JSON-based Security Token Service (STS) by defining how to request and obtain security tokens from OAuth 2.0 authorization servers, including security tokens employing impersonation and delegation.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="8693"/>
+  <seriesInfo name="DOI" value="10.17487/RFC8693"/>
+</reference>
+<reference anchor="RFC9111" target="https://www.rfc-editor.org/info/rfc9111" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9111.xml">
+  <front>
+    <title>HTTP Caching</title>
+    <author fullname="R. Fielding" initials="R." role="editor" surname="Fielding"/>
+    <author fullname="M. Nottingham" initials="M." role="editor" surname="Nottingham"/>
+    <author fullname="J. Reschke" initials="J." role="editor" surname="Reschke"/>
+    <date month="June" year="2022"/>
+    <abstract>
+      <t>The Hypertext Transfer Protocol (HTTP) is a stateless application-level protocol for distributed, collaborative, hypertext information systems. This document defines HTTP caches and the associated header fields that control cache behavior or indicate cacheable response messages.</t>
+      <t>This document obsoletes RFC 7234.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="STD" value="98"/>
+  <seriesInfo name="RFC" value="9111"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9111"/>
+</reference>
+<reference anchor="RFC9266" target="https://www.rfc-editor.org/info/rfc9266" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9266.xml">
+  <front>
+    <title>Channel Bindings for TLS 1.3</title>
+    <author fullname="S. Whited" initials="S." surname="Whited"/>
+    <date month="July" year="2022"/>
+    <abstract>
+      <t>This document defines a channel binding type, tls-exporter, that is compatible with TLS 1.3 in accordance with RFC 5056, "On the Use of Channel Bindings to Secure Channels". Furthermore, it updates the default channel binding to the new binding for versions of TLS greater than 1.2. This document updates RFCs 5801, 5802, 5929, and 7677.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9266"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9266"/>
+</reference>
+<reference anchor="RFC9457" target="https://www.rfc-editor.org/info/rfc9457" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9457.xml">
+  <front>
+    <title>Problem Details for HTTP APIs</title>
+    <author fullname="M. Nottingham" initials="M." surname="Nottingham"/>
+    <author fullname="E. Wilde" initials="E." surname="Wilde"/>
+    <author fullname="S. Dalal" initials="S." surname="Dalal"/>
+    <date month="July" year="2023"/>
+    <abstract>
+      <t>This document defines a "problem detail" to carry machine-readable details of errors in HTTP response content to avoid the need to define new error response formats for HTTP APIs.</t>
+      <t>This document obsoletes RFC 7807.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9457"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9457"/>
+</reference>
+<reference anchor="RFC9518" target="https://www.rfc-editor.org/info/rfc9518" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9518.xml">
+  <front>
+    <title>Centralization, Decentralization, and Internet Standards</title>
+    <author fullname="M. Nottingham" initials="M." surname="Nottingham"/>
+    <date month="December" year="2023"/>
+    <abstract>
+      <t>This document discusses aspects of centralization that relate to Internet standards efforts. It argues that, while standards bodies have a limited ability to prevent many forms of centralization, they can still make contributions that assist in the decentralization of the Internet.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9518"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9518"/>
+</reference>
+<reference anchor="RFC9651" target="https://www.rfc-editor.org/info/rfc9651" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9651.xml">
+  <front>
+    <title>Structured Field Values for HTTP</title>
+    <author fullname="M. Nottingham" initials="M." surname="Nottingham"/>
+    <author fullname="P-H. Kamp" surname="P-H. Kamp"/>
+    <date month="September" year="2024"/>
+    <abstract>
+      <t>This document describes a set of data types and associated algorithms that are intended to make it easier and safer to define and handle HTTP header and trailer fields, known as "Structured Fields", "Structured Headers", or "Structured Trailers". It is intended for use by specifications of new HTTP fields.</t>
+      <t>This document obsoletes RFC 8941.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9651"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9651"/>
+</reference>
+<reference anchor="RFC9711" target="https://www.rfc-editor.org/info/rfc9711" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9711.xml">
+  <front>
+    <title>The Entity Attestation Token (EAT)</title>
+    <author fullname="L. Lundblade" initials="L." surname="Lundblade"/>
+    <author fullname="G. Mandyam" initials="G." surname="Mandyam"/>
+    <author fullname="J. O'Donoghue" initials="J." surname="O'Donoghue"/>
+    <author fullname="C. Wallace" initials="C." surname="Wallace"/>
+    <date month="April" year="2025"/>
+    <abstract>
+      <t>An Entity Attestation Token (EAT) provides an attested claims set that describes the state and characteristics of an entity, a device such as a smartphone, an Internet of Things (IoT) device, network equipment, or such. This claims set is used by a relying party, server, or service to determine the type and degree of trust placed in the entity.</t>
+      <t>An EAT is either a CBOR Web Token (CWT) or a JSON Web Token (JWT) with attestation-oriented claims.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9711"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9711"/>
+</reference>
+<reference anchor="RFC9847" target="https://www.rfc-editor.org/info/rfc9847" xml:base="https://bib.ietf.org/public/rfc/bibxml/reference.RFC.9847.xml">
+  <front>
+    <title>IANA Registry Updates for TLS and DTLS</title>
+    <author fullname="J. Salowey" initials="J." surname="Salowey"/>
+    <author fullname="S. Turner" initials="S." surname="Turner"/>
+    <date month="December" year="2025"/>
+    <abstract>
+      <t>This document updates the changes to the TLS and DTLS IANA registries made in RFC 8447. It adds a new value, "D" for discouraged, to the "Recommended" column of the selected TLS registries and adds a "Comment" column to all active registries that do not already have a "Comment" column. Finally, it updates the registration request instructions.</t>
+      <t>This document updates RFC 8447.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="RFC" value="9847"/>
+  <seriesInfo name="DOI" value="10.17487/RFC9847"/>
+</reference>
+<reference anchor="I-D.bu-agentproto-security-principal-binding" target="https://datatracker.ietf.org/doc/html/draft-bu-agentproto-security-principal-binding-06">
+<front><title>Security Principal and Verifier Binding for Agent Communication Protocols</title><author initials="S." surname="Bu" fullname="Songbo Bu"/><date year="2026" month="August" day="17"/></front>
+<seriesInfo name="Internet-Draft" value="draft-bu-agentproto-security-principal-binding-06"/>
+</reference>
+<reference anchor="I-D.foroughi-agent-protocol-dimensions" target="https://datatracker.ietf.org/doc/draft-foroughi-agent-protocol-dimensions/">
+<front><title>A Dimensional Model for Characterizing AI Agent Protocol Proposals and Their Substrates</title><author initials="P." surname="Foroughi" fullname="Parisa Foroughi"/><date year="2026" month="July" day="6"/></front>
+<seriesInfo name="Internet-Draft" value="draft-foroughi-agent-protocol-dimensions-00"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-arch" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-arch-08" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-arch.xml">
+  <front>
+    <title>Workload Identity in a Multi System Environment (WIMSE) Architecture</title>
+    <author fullname="Joseph A. Salowey" initials="J. A." surname="Salowey">
+      <organization>Palo Alto Networks</organization>
+    </author>
+    <author fullname="Yaroslav Rosomakho" initials="Y." surname="Rosomakho">
+      <organization>Zscaler</organization>
+    </author>
+    <author fullname="Hannes Tschofenig" initials="H." surname="Tschofenig">
+      <organization>University of the Bundeswehr Munich</organization>
+    </author>
+    <date day="6" month="July" year="2026"/>
+    <abstract>
+      <t>The increasing prevalence of cloud computing and micro service architectures has led to the rise of complex software functions being built and deployed as workloads, where a workload is defined as software executing for a specific purpose, potentially comprising one or more running instances. This document discusses an architecture for designing and standardizing protocols and payloads for conveying workload identity and security context information.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-arch-08"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-workload-creds" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-workload-creds-02" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-workload-creds.xml">
+  <front>
+    <title>WIMSE Workload Credentials</title>
+    <author fullname="Brian Campbell" initials="B." surname="Campbell">
+      <organization>Ping Identity</organization>
+    </author>
+    <author fullname="Joseph A. Salowey" initials="J. A." surname="Salowey">
+      <organization>CyberArk</organization>
+    </author>
+    <author fullname="Arndt Schwenkschuster" initials="A." surname="Schwenkschuster">
+      <organization>Defakto Security</organization>
+    </author>
+    <author fullname="Yaron Sheffer" initials="Y." surname="Sheffer">
+      <organization>Intuit</organization>
+    </author>
+    <author fullname="Yaroslav Rosomakho" initials="Y." surname="Rosomakho">
+      <organization>Zscaler</organization>
+    </author>
+    <date day="2" month="July" year="2026"/>
+    <abstract>
+      <t>The WIMSE architecture defines authentication and authorization for software workloads in a variety of runtime environments, from the most basic ones up to complex multi-service, multi-cloud, multi- tenant deployments. This document defines the credentials that workloads use to represent their identity. They can be used in various protocols to authenticate workloads to each other. To use these credentials, workloads must provide proof of possession of the associated private key material, which is covered in other documents. This document focuses on the credentials alone, independent of the proof-of- possession mechanism.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-workload-creds-02"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-mutual-tls" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-mutual-tls-02" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-mutual-tls.xml">
+  <front>
+    <title>Workload Authentication Using Mutual TLS</title>
+    <author fullname="Joseph A. Salowey" initials="J. A." surname="Salowey">
+      <organization>Palo Alto Networks</organization>
+    </author>
+    <author fullname="Yaroslav Rosomakho" initials="Y." surname="Rosomakho">
+      <organization>Zscaler</organization>
+    </author>
+    <date day="6" month="July" year="2026"/>
+    <abstract>
+      <t>The WIMSE architecture defines authentication and authorization for software workloads in a variety of runtime environments, from the most basic ones to complex multi-service, multi-cloud, multi-tenant deployments. This document profiles a workload authentication based on X.509 workload identity certificates using mutual TLS (mTLS).</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-mutual-tls-02"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-wpt" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-wpt-01" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-wpt.xml">
+  <front>
+    <title>WIMSE Workload Proof Token</title>
+    <author fullname="Brian Campbell" initials="B." surname="Campbell">
+      <organization>Ping Identity</organization>
+    </author>
+    <author fullname="Arndt Schwenkschuster" initials="A." surname="Schwenkschuster">
+      <organization>Defakto Security</organization>
+    </author>
+    <date day="2" month="March" year="2026"/>
+    <abstract>
+      <t>The WIMSE architecture defines authentication and authorization for software workloads in a variety of runtime environments, from basic deployments to complex multi-service, multi-cloud, multi-tenant systems. This document specifies the Workload Proof Token (WPT), a mechanism for workloads to prove possession of the private key associated with a Workload Identity Token (WIT). The WPT is a signed JWT that binds the workload's authentication to a specific HTTP request, providing application-level proof of possession for workload-to-workload communication. This specification is designed to work alongside the WIT credential format defined in draft-ietf- wimse-workload-creds and can be combined with other WIMSE protocols in multi-hop call chains.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-wpt-01"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-identifier" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-identifier-03" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-identifier.xml">
+  <front>
+    <title>Workload Identifier</title>
+    <author fullname="Yaroslav Rosomakho" initials="Y." surname="Rosomakho">
+      <organization>Zscaler</organization>
+    </author>
+    <author fullname="Joseph A. Salowey" initials="J. A." surname="Salowey">
+      <organization>Palo Alto Networks</organization>
+    </author>
+    <date day="6" month="July" year="2026"/>
+    <abstract>
+      <t>This document defines a canonical identifier for workloads, referred to as the Workload Identifier. A Workload Identifier is a URI that uniquely identifies a workload within the context of a specific trust domain. This identifier can be embedded in Workload Identity Credentials, including X.509 certificates and JWT-based tokens, to support authentication, authorization, and policy enforcement across diverse systems. The Workload Identifier format ensures interoperability, facilitates secure identity federation, and enables consistent identity semantics.</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-identifier-03"/>
+</reference>
+<reference anchor="I-D.ietf-wimse-http-signature" target="https://datatracker.ietf.org/doc/html/draft-ietf-wimse-http-signature-06" xml:base="https://bib.ietf.org/public/rfc/bibxml3/reference.I-D.ietf-wimse-http-signature.xml">
+  <front>
+    <title>WIMSE Workload-to-Workload Authentication with HTTP Signatures</title>
+    <author fullname="Joseph A. Salowey" initials="J. A." surname="Salowey">
+      <organization>Palo Alto Networks</organization>
+    </author>
+    <author fullname="Yaron Sheffer" initials="Y." surname="Sheffer">
+      <organization>Intuit</organization>
+    </author>
+    <date day="4" month="August" year="2026"/>
+    <abstract>
+      <t>The WIMSE architecture defines authentication and authorization for software workloads in a variety of runtime environments, from the most basic ones to complex multi-service, multi-cloud, multi-tenant deployments. This document defines one of the mechanisms to provide workload authentication, using HTTP Signatures. While only applicable to HTTP traffic, the protocol provides end-to-end protection of requests (and optionally, responses), even when service traffic is not end-to-end encrypted, that is, when TLS proxies and load balancers are used. Authentication is based on the Workload Identity Token (WIT).</t>
+    </abstract>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-wimse-http-signature-06"/>
+</reference>
+<reference anchor="I-D.zambo-aer1" target="https://datatracker.ietf.org/doc/html/draft-zambo-aer1-26"><front><title>AER-1: A Portable Execution Receipt for AI Agent Tool Calls</title><author initials="B." surname="Zambo" fullname="Brennan Zambo"/><date year="2026" month="October" day="22"/></front><seriesInfo name="Internet-Draft" value="draft-zambo-aer1-26"/></reference>
+</references>
+</references>
+<section anchor="non-normative-example-https-direct-agent-jws-binding-sketch" numbered="true"><name>A Read Request over HTTPS (Non-Normative)</name>
+<t>A billing Agent needs invoice 17 for one of two disputes. In this Direct-Agent example, it obtains a nonce from the verifier over TLS 1.3. It sends the grant in Agent-Authority-Grant and the proof in Agent-Session-Proof, each as a compact JWS. When required, Agent-Attestation carries a reference to the evidence or an attestation result.</t>
+<t>The verifier hashes the exact ASCII grant bytes as specified in <xref target="session-proof-material"/>. It derives endpoint_role and interaction_type from authenticated fields and local policy. The profile sets protocol_id and selects the exporter label or lets local policy choose from a specified set.</t>
+<t>The profile constructs task_context and target_context from selected HTTP components <xref target="RFC9421"/>, content digests <xref target="RFC9530"/> where applicable, and local request state. Here task_context identifies the dispute. The method and request target identify the operation and invoice in target_context.</t>
+<t>The verifier computes binding_context_sha256 over the encoded context (<xref target="context-and-exporter-construction"/>) and applies <xref target="verification-procedure"/>. The HTTPS profile specifies field names and error formats under <xref target="binding-profile-requirements"/>. This example uses Problem Details <xref target="RFC9457"/> with coarse diagnostic classes.</t>
+</section>
+<section anchor="non-normative-context-encoding-test-vector" numbered="true"><name>Context Encoding for a Transfer (Non-Normative Test Vector)</name>
+<t>An Agent asks a payment tool to carry out transfer 123. With these inputs, the context defined in <xref target="context-and-exporter-construction"/> occupies 361 octets. Quoted strings are ASCII. Unquoted values are in hexadecimal.</t>
+<sourcecode>endpoint_role = "client-tls-endpoint"
+interaction_type = "agent-to-tool"
+protocol_id = "https-jws-direct-v2"
+aud = "https://verifier.example/api"
+grant_hash = 000102030405060708090a0b0c0d0e0f
+             101112131415161718191a1b1c1d1e1f
+task_context = "task:v2:transfer#123"
+target_context = "tool:v1:payments-api/transfer"
+verifier_nonce = a0a1a2a3a4a5a6a7a8a9aaabacadaeaf
+attempt_id = "attempt-123"</sourcecode>
+<t>If the context comes to 393 octets, check grant_hash. Copying its 64 hexadecimal digits as text adds 32 octets. The length field just before the value should read 00000020.</t>
+<t keepWithNext="true">The first line contains the domain separator and its terminating zero octet. Each indented line holds one field value. Spaces and line breaks are for display only.</t>
+<sourcecode>53424149502d434f4e544558542d763200
+000d 656e64706f696e745f726f6c65       00000013
+  636c69656e742d746c732d656e64706f696e74
+0010 696e746572616374696f6e5f74797065 0000000d
+  6167656e742d746f2d746f6f6c
+000b 70726f746f636f6c5f6964           00000013
+  68747470732d6a77732d6469726563742d7632
+0003 617564                           0000001c
+  68747470733a2f2f76657269666965722e6578616d706c652f617069
+000a 6772616e745f68617368             00000020
+  000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+000c 7461736b5f636f6e74657874         00000014
+  7461736b3a76323a7472616e7366657223313233
+000e 7461726765745f636f6e74657874     0000001d
+  746f6f6c3a76313a7061796d656e74732d6170692f7472616e73666572
+000e 76657269666965725f6e6f6e6365     00000010
+  a0a1a2a3a4a5a6a7a8a9aaabacadaeaf
+000a 617474656d70745f6964             0000000b
+  617474656d70742d313233</sourcecode>
+<t keepWithNext="true">The hash covers all 361 octets, including the domain separator.</t>
+<sourcecode>binding_context_sha256 =
+  5e667cbd7d74e96d89a0cb346a68e4879da4d0335ae9a751fbb5ce9f8df1e1df</sourcecode>
+<t keepWithNext="true">To reproduce the other three hashes without a certificate or a TLS connection, use the ASCII string "SPKI" for leaf_spki and the octets 0x20 through 0x3f for EKM.</t>
+<sourcecode>leaf_spki_input = 53504b49
+EKM_input = 202122232425262728292a2b2c2d2e2f
+            303132333435363738393a3b3c3d3e3f
+
+accepted_endpoint_spki_sha256 =
+  0eabce0bf771c5036457802bab1dded04e5668664206847f7ce0375a476c7972
+tls_exporter_sha256 =
+  72dbb7336c76780023f83da4c355f2eeea85733b13d3477697917790c1229084
+attestation_binder_sha256 =
+  c266f31e94ec89b0f5a96b34f236aa6c463f6dfcf1d81976f2acbef2a9d77fc2</sourcecode>
+<t>The Agents Secure Binding (ASB) project publishes a script that reproduces this encoding and checks all four hashes <xref target="ASB-Vector"/>.</t>
+</section>
+<section anchor="limits-of-the-profile"><name>Limitations</name>
+<t>The billing Agent reports, “I read invoice 17.” An authenticated report tells the application who made the claim. To establish that the service returned the invoice, the application needs evidence from that service, such as a receipt for the request (<xref target="I-D.zambo-aer1" section="5"/>).</t>
+<t>An Indeterminate policy result leaves permission unresolved. In the refund example (<xref target="operational-and-performance-considerations"/>), permission was granted. The receiver cannot tell whether the refund went through.</t>
+<t>Replay protection depends on the storage and recovery conditions of <xref target="replay-recovery"/>. Verifiers can observe revocation at different times (<xref target="freshness-replay-rotation-and-revocation"/>). A signed route establishes only the observations the verifier trusts the gateway to make (<xref target="gateway-routed-mode"/>). Whether the requested effect occurred is a separate question for the service that applies it (<xref target="external-effects"/>).</t>
+<t>The threat model excludes compromise of all local secret storage, denial of service, and side channels outside the identity-binding path.</t>
+<t>An observer can link repeated uses of the same unsalted task identifier hash even when the identifier itself is hidden.</t>
+<t>An application protocol that already makes the full acceptance decision at the same trust boundary needs no additional check there. The core leaves version negotiation and the wire encoding of policy outcomes to other specifications. Propagating revocation across a session or task graph requires a mechanism beyond the core profile.</t>
+<t>The channel binding in <xref target="context-and-exporter-construction"/> differs from tls-exporter in <xref target="RFC9266"/>. Testing TLS exporter derivation and signatures requires separate vectors from the encoding example in <xref target="non-normative-context-encoding-test-vector"/>.</t>
+</section></back>
+</rfc>

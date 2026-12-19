@@ -222,6 +222,7 @@ lemma notice_after_own_read: exists-trace
   "Ex v g c #m #d #h #i.
       Refreshed(v,'manager',g,c)@m & Disabled(v,'manager')@d &
       Refreshed(v,'agent',g,c)@h & Accepted(v,g,c)@i &
-      #m < #d & #d < #h & #h < #i"
+      #m < #d & #d < #h & #h < #i &
+      not (Ex role #e. Exposed(v,role)@e)"
 
 end

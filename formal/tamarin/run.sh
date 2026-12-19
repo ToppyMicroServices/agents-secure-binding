@@ -50,3 +50,7 @@ check_theory key_exposure.spthy \
      attested_return_requires_appraisal_and_refresh no_refresh_after_local_disable lost_reply_precludes_acceptance" \
     "honest_software_return honest_attested_return exposure_before_notice copied_without_reply \
      manager_notice_during_commit agent_notice_during_commit attester_notice_during_commit notice_after_own_read"
+
+check_theory routed_delegation.spthy \
+    "delegation_has_both_hops child_requires_exact_permit one_child_per_parent_revision" \
+    "honest_delegation authenticated_expansion_reaches_policy"

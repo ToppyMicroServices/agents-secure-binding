@@ -197,6 +197,9 @@ jobs:
             ./pkg/production \
             ./cmd/redis-failover-redteam
 
+      - name: Verify all 44 draft-10 rejection cases
+        run: sh scripts/test-draft10-go.sh
+
       - name: Run Human coordination security tests
         run: make human-coordination-gate
 

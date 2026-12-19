@@ -5,11 +5,17 @@ theory ASB_Core_Acceptance
 begin
 
 builtins: signing, hashing
+functions: ekm/3
+/* Public SBAIP-09 section 13.2. The public channel handle
+ * is shared. A free constructor records dependence on the fixed label
+ * and abstract context. v stands for the audience. Role, protocol and
+ * interaction are fixed. The profile omits attempt_id. No TLS, byte
+ * encoding, uniqueness of real outputs, or secrecy claim is made. */
 
 /* Direct verifier, one honest authority and holder per verifier namespace.
- * The fresh channel/exporter terms model a trusted channel service, not TLS.
- * The exporter term is deliberately public in this abstraction; authentication
- * of the local channel-to-exporter mapping is supplied by the setup rule.
+ * The fresh channel/handle terms model a trusted channel service, not TLS.
+ * The handle term is deliberately public in this abstraction; authentication
+ * of the local channel-to-handle mapping is supplied by the setup rule.
  */
 
 rule Setup:
@@ -29,23 +35,26 @@ rule Issue_Grant:
   [ !Grant(v, pk(ask), scope, grant), Out(grant) ]
 
 rule Establish_Channel:
-  [ !Keys(v, isk, ask), Fr(~cid), Fr(~exporter) ]
+  [ !Keys(v, isk, ask), Fr(~cid), Fr(~handle) ]
   -->
-  [ !Channel(v, pk(ask), ~cid, ~exporter), Out(<~cid, ~exporter>) ]
+  [ !Channel(v, pk(ask), ~cid, ~handle), Out(<~cid, ~handle>) ]
 
 rule Issue_Challenge:
-  [ !Expected(v, scope, ctx), !Channel(v, agent, cid, exporter),
+  [ !Expected(v, scope, ctx), !Channel(v, agent, cid, handle),
     Fr(~nonce) ]
-  --[ Challenged(v, agent, cid, exporter, ~nonce, scope, ctx) ]->
-  [ !Pending(v, agent, cid, exporter, ~nonce, scope, ctx),
+  --[ Challenged(v, agent, cid, handle, ~nonce, scope, ctx) ]->
+  [ !Pending(v, agent, cid, handle, ~nonce, scope, ctx),
     Unused(v, ~nonce), Out(<v, cid, ~nonce, ctx>) ]
 
 rule Sign_Binding:
-  let statement = <'asb-binding', v, cid, exporter, nonce, h(grant), ctx>
+  let context = <'fixed-role','fixed-interaction','fixed-protocol',v,h(grant),ctx,nonce,'empty-attempt'>
+      output = ekm(handle,'fixed-label',context)
+      statement = <'asb-binding', v, cid, h(output), nonce, h(grant), ctx>
   in
-  [ !Keys(v, isk, ask), !Channel(v, pk(ask), cid, exporter),
+  [ !Keys(v, isk, ask), !Channel(v, pk(ask), cid, handle),
     !Grant(v, pk(ask), scope, grant), In(<cid, nonce, ctx>) ]
-  --[ Bound(v, pk(ask), cid, exporter, nonce, ctx, grant) ]->
+  --[ ExportSigned(v,cid,nonce,ctx,grant,output),
+      Bound(v, pk(ask), cid, handle, nonce, ctx, grant) ]->
   [ Out(<grant, sign(statement, ask)>) ]
 
 /* Independent verifications can overlap. Checking a proof does not
@@ -53,14 +62,17 @@ rule Sign_Binding:
 rule Check:
   let payload = <'asb-grant', v, pk(ask), scope, gid>
       grant = <payload, grant_sig>
-      statement = <'asb-binding', v, cid, exporter, nonce, h(grant), ctx>
+      context = <'fixed-role','fixed-interaction','fixed-protocol',v,h(grant),ctx,nonce,'empty-attempt'>
+      output = ekm(handle,'fixed-label',context)
+      statement = <'asb-binding', v, cid, h(output), nonce, h(grant), ctx>
   in
-  [ !Keys(v, isk, ask), !Pending(v, pk(ask), cid, exporter, nonce, scope, ctx),
+  [ !Keys(v, isk, ask), !Pending(v, pk(ask), cid, handle, nonce, scope, ctx),
     In(<grant, proof>) ]
   --[ Eq(verify(grant_sig, payload, pk(isk)), true),
       Eq(verify(proof, statement, pk(ask)), true),
-      Checked(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]->
-  [ Prepared(v, pk(ask), cid, exporter, nonce, scope, ctx, grant) ]
+      ExportObserved(v,cid,nonce,ctx,grant,output),
+      Checked(v, pk(ask), cid, handle, nonce, scope, ctx, grant) ]->
+  [ Prepared(v, pk(ask), cid, handle, nonce, scope, ctx, grant) ]
 
 /* Linear Unused abstracts an atomic insert for this verifier and nonce. */
 rule Commit:
@@ -79,8 +91,9 @@ restriction equality:
 lemma acceptance_has_exact_provenance:
   "All v a c e n s ctx g #i.
       Accepted(v,a,c,e,n,s,ctx,g)@i ==>
-      (Ex #j #k #l #p #q. Issued(v,a,s,g)@j & Bound(v,a,c,e,n,ctx,g)@k &
+      (Ex out #j #k #l #p #q. Issued(v,a,s,g)@j & Bound(v,a,c,e,n,ctx,g)@k &
           Challenged(v,a,c,e,n,s,ctx)@l & Checked(v,a,c,e,n,s,ctx,g)@p &
+          ExportSigned(v,c,n,ctx,g,out)@k & ExportObserved(v,c,n,ctx,g,out)@p &
           Committed(v,a,c,e,n,s,ctx,g)@q &
           #j < #k & #l < #k & #k < #p & #p < #q & #q < #i)"
 
@@ -112,6 +125,10 @@ lemma two_distinct_tasks_on_same_channel: exists-trace
       Challenged(v,a,c,e,n1,'scope',<'task-a','target-a','request-a'>)@l1 &
       Challenged(v,a,c,e,n2,'scope',<'task-b','target-b','request-b'>)@l2 &
       #l1 < #k1 & #k1 < #i & #i < #l2 & #l2 < #k2 & #k2 < #j &
+      (Ex o1 o2 #x #y.
+         ExportObserved(v,c,n1,<'task-a','target-a','request-a'>,g,o1)@x &
+         ExportObserved(v,c,n2,<'task-b','target-b','request-b'>,g,o2)@y &
+         #k1 < #x & #x < #i & #k2 < #y & #y < #j & not (o1 = o2)) &
       not (n1 = n2)"
 
 end
