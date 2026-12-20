@@ -329,6 +329,7 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 	// The original journal remains untouched. Only a fresh, stopped copy
 	// receives a synthetic terminal result for each readback exercise.
 	var captures []map[string]string
+	var previousInvocation string
 	checkO09RetainedResults(t, h, capability, func(check func()) {
 		if err := os.WriteFile("/etc/asb-s3/config.json", liveJSON(t, h.config), 0o600); err != nil {
 			t.Fatal(err)
@@ -339,16 +340,41 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 		systemctl(t, "start", "asb-s3.service")
 		waitProduct(t, h)
 		w := serviceInvocation(t)
+		invocation := strings.TrimPrefix(w[len(w)-1], "_SYSTEMD_INVOCATION_ID=")
+		if len(captures) > 0 && !differentInvocation(previousInvocation, invocation) {
+			t.Fatal("paired samples reused an invocation")
+		}
+		previousInvocation = invocation
+		account, err := user.Lookup("asb-s3")
+		if err != nil {
+			t.Fatal("service identity unavailable")
+		}
+		group, err := user.LookupGroup("asb-s3")
+		if err != nil {
+			t.Fatal("service group unavailable")
+		}
+		identity := journalIdentity{invocation, systemctl(t, "show", "asb-s3.service", "--property=MainPID", "--value"), account.Uid, group.Gid}
 		check()
 		systemctl(t, "stop", "asb-s3.service")
 		w.checkStopped(t, "shutdown/draining")
 		// Request every field. Two entries suffice to detect overflow of
 		// the expected single shutdown record. Do not print journal bytes.
-		raw, err := exec.CommandContext(t.Context(), "journalctl", append(w, "--output=json", "--lines=2")...).Output()
-		if err != nil {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "journalctl", append(w, "--output=json", "--lines=2")...)
+		pipe, err := cmd.StdoutPipe()
+		if err != nil || cmd.Start() != nil {
 			t.Fatal("journal envelope unavailable")
 		}
-		envelope, ok := journalEnvelope(raw, strings.TrimPrefix(w[len(w)-1], "_SYSTEMD_INVOCATION_ID="))
+		raw, readErr := io.ReadAll(io.LimitReader(pipe, envelopeLimit+1))
+		if readErr != nil || len(raw) > envelopeLimit {
+			cancel()
+		}
+		waitErr := cmd.Wait()
+		if readErr != nil || waitErr != nil || len(raw) > envelopeLimit {
+			t.Fatal("journal envelope incomplete or oversized")
+		}
+		envelope, ok := journalEnvelope(raw, identity)
 		if !ok {
 			t.Fatal("journal envelope outside frozen policy")
 		}
