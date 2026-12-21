@@ -50,7 +50,9 @@ commit. The linear `Unused` fact assumes atomic reservation, and a linear
 same channel can succeed with a fresh nonce and the same grant.
 
 The runner checks the final summary for every expected lemma and quantifier.
-Missing, falsified or incomplete results fail the check. Step counts describe
+Missing, falsified or incomplete results fail the check. The runner allows
+60 seconds for message derivation checks under load. A timeout warning
+still fails the run. Step counts describe
 proof search with `--stop-on-trace=SEQDFS`. They do not bound protocol runs.
 The model SHA-256 is
 `e07b2fcc8568e63961cca988057ee30c0ca2f5716a7e033a64bd99be5496e115`.

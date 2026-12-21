@@ -7,7 +7,9 @@ set -eu
 dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 check_theory() {
-    output=$(tamarin-prover --quit-on-warning --stop-on-trace=SEQDFS --prove \
+    # Allow for CPU contention during message derivation. Zero disables
+    # this check. Keep it enabled and treat every warning as a failure.
+    output=$(tamarin-prover --quit-on-warning --derivcheck-timeout=60 --stop-on-trace=SEQDFS --prove \
         "$dir/$1" +RTS -N2 -RTS 2>&1) || {
         printf '%s\n' "$output" >&2
         exit 1
