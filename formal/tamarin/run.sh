@@ -54,3 +54,9 @@ check_theory key_exposure.spthy \
 check_theory routed_delegation.spthy \
     "delegation_has_both_hops child_requires_exact_permit one_child_per_parent_revision" \
     "honest_delegation authenticated_expansion_reaches_policy"
+
+check_theory session_kv.spthy \
+    "application_has_exact_authorization authorization_is_one_shot fill_publication_has_exact_admission \
+     reuse_access_has_exact_fill reuse_release_has_exact_admission no_access_or_release_after_fence purge_closes_session \
+     confirmation_has_exact_destruction completion_is_one_shot" \
+    "fill_and_distinct_reuse authorized_purge_completes purge_fences_unpublished_fill fresh_channels_and_generations"

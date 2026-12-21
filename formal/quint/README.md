@@ -1,4 +1,4 @@
-# One-shot replay in Quint
+# One-shot replay and session-bound inference state in Quint
 
 [ReplayCommit.qnt](ReplayCommit.qnt) models the decision between checking
 the V2 binding and returning an accepted identity. See the
@@ -13,8 +13,9 @@ Use Quint 0.35.0 and Java 21 on `PATH`. From the repository root run
 formal/quint/run.sh
 ```
 
-The runner uses the TypeScript evaluator for six V2 and thirteen production
-examples, then TLC for each finite graph. Quint starts the Apalache 0.62.4
+The runner uses the TypeScript evaluator for six V2, thirteen production
+and thirteen session KV examples, then TLC for each finite graph.
+Quint starts the Apalache 0.62.4
 compiler on port 8822. Run one checker at a time on an isolated worker.
 Quint downloads the distribution on first use unless already present.
 The [Linux CI job](../../.github/workflows/asb-formal.yaml) verifies both
@@ -92,3 +93,59 @@ acknowledgement count as accurate. It establishes no delivery deadline or
 availability guarantee. See the [Sentinel gate](../../docs/redis-failover-runbook.md#reproducible-sentinel-gate)
 for a separate test of a real election. The model SHA-256 is
 `a5f2757140f288f7a191f3bf99e6cef16e5541d5fa97c62351f31bdba68ca678`.
+
+## Session-bound inference KV cache
+
+[SessionKV.qnt](SessionKV.qnt) models [SSOT §18.1](../../docs/SSOT.md#181-optional-session-bound-inference-kv-cache).
+One entry has two copies. Request 1 fills it. Requests 2 and 3 can
+overlap on that prefix. Time is 0, 1 or 2. The entry expires at 2,
+request 2 at 1 and request 3 at 3. A read cannot refresh the entry.
+The capability check precedes dispatch. Section 12 acceptance and a
+confirmed reservation are abstract inputs. A local set tracks the
+admissions consumed by this entry during replay retention.
+
+The finite binding set includes the owner and seven single-field changes.
+The authority field abstracts the grant, principal, keys, effective
+permissions and policy. The model field includes the backend, model,
+adapter, tokenizer and approval generation. These abstract equality
+comparisons assume trustworthy inputs. The model checks no encoding.
+
+| Invariant | Observable condition |
+| --- | --- |
+| `qualified`, `isolated` | No access with an unqualified backend or mismatched binding. |
+| `freshDecision` | Every access consumes a distinct confirmed decision. Reuse follows publication. Cleanup preserves reservations. |
+| `boundedUse`, `fenced` | No access or publication after the applicable cutoff. A fenced generation stays closed. |
+| `drained`, `confirmedDestruction` | All workers drain before any copy disappears. Confirmation needs both matching receipts and no remaining copy. |
+
+The eleven runs include an unauthorized purge, a wrong session, duplicate
+requests, an in-flight fill at close, revocation during two requests, a
+restart, failed erasure and a lost reply. A different generation's reply
+cannot complete cleanup. A retry can confirm a copy already removed.
+Independent searches through `step` reach an overlapping request at
+expiry and a manual purge that drains work and confirms both copies
+after a successful reuse.
+
+Quint 0.35.0 and TLC via Apalache 0.62.4 checked **927 distinct states**
+from two initial states, depth 11 with an empty queue and no step cap.
+All seven invariants and both reachability searches passed. The model
+SHA-256 is `b8273069e78a2692f8c80856990784792ebfa60a45c06caa3bd6d190381332f2`.
+
+[SessionPurge.qnt](SessionPurge.qnt) checks aggregation across two
+sessions. Session 1 has one generation and can allocate another as its
+purge begins. Session 2 has a matching generation number. The purge
+atomically closes admission and snapshots the inventory. Receipts can
+arrive in either order, including duplicates and unrelated receipts.
+The two runs cover both orderings of allocation and purge. TLC checked
+`isolatedPurge`, `closedInventory` and `completePurge` on **12 distinct
+states** (depth 5, empty queue). A separate search reached confirmation
+for both generations while preserving the other session. The model
+SHA-256 is `6c8394f449a53a86f9b653a34adc4b6b74e859ba677a463eafbca95d957ae5e7`.
+
+These finite safety checks assume a serializable controller, a trustworthy
+clock, persistent inventory and correct backend reports. Restart models
+loss of admission for the entry or suspension during cleanup with durable
+state intact. The models do not simulate disk recovery.
+Cleanup may remain pending indefinitely. The models do not establish
+progress, escalation timing, arbitrary replication topologies, physical
+erasure or confidentiality. See the [requirement map](../MODEL_MAP.md#session-bound-inference-kv-cache)
+for the checks a backend still needs.
