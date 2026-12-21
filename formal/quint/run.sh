@@ -37,3 +37,27 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
 # A Manager update can arrive after its final read and before release.
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'required == 1 and primary == 0 and trust == "disabled" and history.atDisable == Set(1) and history.returnedAtDisable == Set() and accepted == Set(1)'
+
+spec="$dir/SessionKV.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants qualified isolated freshDecision boundedUse fenced drained confirmedDestruction
+
+# Reach reuse, then a manual purge with one unreleased request, through step.
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'stop == "purge" and phase == "destroyed" and seen.access == Set(1, 2, 3) and seen.released == Set(1, 2)'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'stop == "expired" and phase == "pending" and workers == Set(3) and seen.released == Set(1)'
+
+spec="$dir/SessionPurge.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants isolatedPurge closedInventory completePurge unverifiedInventoryStaysPending
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'status == "confirmed" and confirmed == Set(first, second) and inventory == Set(neighbor)'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'status == "pending" and not(verified) and atPurge == Set()'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'status == "confirmed" and verified and atPurge == Set()'

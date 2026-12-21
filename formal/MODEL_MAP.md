@@ -93,6 +93,27 @@ examine the stronger store and propagation assumptions separately. The
 [operation model](tla/ExternalEffect.md) begins with one admitted operation.
 These models do not extend the claims of the direct acceptance proofs.
 
+## Session-bound inference KV cache
+
+[SSOT §18.1](../docs/SSOT.md#181-optional-session-bound-inference-kv-cache)
+is an opt-in contract for the application and inference backend after
+Direct-Agent acceptance. The models use synthetic identifiers. They
+compose by assumption, with no machine-checked refinement between them.
+
+| Requirement | Model observation | Independent backend check still needed |
+| --- | --- | --- |
+| KV-01 | [Quint](quint/README.md#session-bound-inference-kv-cache) `qualified` excludes dispatch on an incapable backend. | Disable a required capability. Observe zero model input and no fallback, including automatic prefix caching. |
+| KV-02 | `isolated` rejects a changed channel, tenant, authority, task, model, prefix or generation. [Tamarin](tamarin/README.md#session-bound-inference-kv-cache) `reuse_access_has_exact_fill` links a read to a matching publication. | Compare authorized hits with resumed connections, pooled tenants, changed adapters and the same weights under a new approval. Observe the actual cache allocation used. |
+| KV-03 | `freshDecision` and `authorization_is_one_shot` cover fresh decisions and duplicate delivery. A witness permits reuse across two requests. | Observe the verifier's distinct replay reservations and a backend read. Deny an unconfirmed attempt. Purge and repeat an old proof. |
+| KV-04 | `boundedUse` checks the shorter request deadline and absolute entry cutoff. | Advance a trusted clock through equality during an active request. Confirm no extension on a hit and no late output. |
+| KV-05 | `drained` and `confirmedDestruction` check pending work and two copies. The session purge invariants cover allocation order, inventory reconciliation and aggregation across generations. `confirmation_has_exact_destruction` requires signed evidence matching the pending operation. | Observe cancellation, every storage tier, allocation racing purge, restart with complete and incomplete inventory, lost and stale receipts, retry and escalation. Verify an unrelated session survives. |
+| KV-06 | No log, telemetry or timing model. | Check operator authorization and scan diagnostics and provider hints for synthetic markers. Compare caller-visible outcomes across partitions. |
+
+The [frozen v1 vectors](../interop/direct-v1/README.md) check the unchanged
+wire and replay contracts. [The external endpoint test](../pkg/llmruntime/openai_test.go)
+checks that the public constructor still refuses external model endpoints.
+Neither test qualifies a cache. See [backend limits](../docs/llm-model-bundles.md#inference-cache-boundaries).
+
 ## Durable gate target
 
 `tla/DurableGate.tla` has no current implementation mapping in this repository.

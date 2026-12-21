@@ -1,4 +1,4 @@
-# Direct acceptance and routed delegation in Tamarin
+# Tamarin models
 
 The [original theory](direct_acceptance.spthy) covers the direct acceptance order in
 [SSOT §§10, 12, 17 and 22](../../docs/SSOT.md). It originated with draft PR #109 at
@@ -50,7 +50,9 @@ commit. The linear `Unused` fact assumes atomic reservation, and a linear
 same channel can succeed with a fresh nonce and the same grant.
 
 The runner checks the final summary for every expected lemma and quantifier.
-Missing, falsified or incomplete results fail the check. Step counts describe
+Missing, falsified or incomplete results fail the check. The runner allows
+60 seconds for message derivation checks under load. A timeout warning
+still fails the run. Step counts describe
 proof search with `--stop-on-trace=SEQDFS`. They do not bound protocol runs.
 The model SHA-256 is
 `e07b2fcc8568e63961cca988057ee30c0ca2f5716a7e033a64bd99be5496e115`.
@@ -163,3 +165,65 @@ expiry, cross-realm delegation, recursive delegation or Human consent.
 The [Human profile](../../docs/asb-taskcoord-human-request-binding-v1.md)
 does not provide a two-hop runtime in this repository. The theory SHA-256 is
 `8a87d8100b3a97fe42abd56956420519642c4c477da65e21e470a1b00dd80f12`.
+
+## Session-bound inference KV cache
+
+[session_kv.spthy](session_kv.spthy) models authenticated admission and
+destruction confirmation for the optional
+[SSOT §18.1 profile](../../docs/SSOT.md#181-optional-session-bound-inference-kv-cache).
+Each channel has a fresh local session and generation, even when it shares
+the backend and other bindings with another channel. A trusted tuple binds
+the session, backend and the grouped identity, authority, policy and runtime
+inputs from KV-02. The exact reuse target pairs this scope with the generation
+and a symbolic prefix and model-input context.
+
+Section 12 acceptance is a trusted precondition. Each decision issues a
+fresh one-shot permit for the exact action, target, request and challenge.
+The symbolic public network transports action and challenge terms and
+synthetic channel and request labels. It can deliver them out of order,
+duplicate them or construct combinations. These terms are abstract delivery
+inputs. The model defines no wire fields and makes no KV-06 disclosure claim.
+Linear entry state serializes fill publication, reuse access, reuse release
+and invalidation. Successful reuse access has a prior published fill for the
+same target and a distinct challenge. Output release checks the entry again.
+
+The controller obtains purge authority over the locally resolved target.
+The fence removes the entry before the backend finishes cleanup. The model
+assumes an honest backend records destruction only after workers quiesce and
+all copies are destroyed. Its unexposed key signs an opaque completion over
+the cleanup kind, target and cleanup identifier. The controller reconstructs
+that message from its pending record and verifies it with the trusted backend
+key. A successful confirmation requires the exact earlier cleanup start,
+destruction and signature, in that order. Replayed completions cannot confirm
+twice. One witness starts a purge during reuse and later confirms
+destruction. A separate witness fences a fill before publication.
+
+The model represents unbounded fresh sessions with one generation, one fill
+and one reuse each. Purge operates on the allocated slot and closes it.
+Multiple generations within a session, cleanup of an empty session, clocks,
+capability discovery, policy-change detection, worker scheduling, persistent
+recovery, retry and escalation policies, compromised keys and physical erasure
+are outside this symbolic model. The conclusion relies on the backend evidence
+contract and the atomicity of the modeled state transitions.
+
+`formal/tamarin/run.sh` verified all nine safety obligations and four
+reachability witnesses with Tamarin 1.12.0 and Maude 3.5.1.
+
+| Lemma | Quantifier | Verified steps |
+| --- | --- | ---: |
+| `application_has_exact_authorization` | All traces | 17 |
+| `authorization_is_one_shot` | All traces | 154 |
+| `fill_publication_has_exact_admission` | All traces | 4 |
+| `reuse_access_has_exact_fill` | All traces | 4 |
+| `reuse_release_has_exact_admission` | All traces | 4 |
+| `no_access_or_release_after_fence` | All traces | 68 |
+| `purge_closes_session` | All traces | 33 |
+| `confirmation_has_exact_destruction` | All traces | 27 |
+| `completion_is_one_shot` | All traces | 54 |
+| `fill_and_distinct_reuse` | Exists trace | 11 |
+| `authorized_purge_completes` | Exists trace | 19 |
+| `purge_fences_unpublished_fill` | Exists trace | 11 |
+| `fresh_channels_and_generations` | Exists trace | 10 |
+
+The theory SHA-256 is
+`e1f83ba1ec6adcee1b4915bfbce17df0c5f296c33a65b9b6319f8061cb681eab`.

@@ -12,6 +12,39 @@ approved set. It does not identify harmful training or prove that an approved
 model will follow safe instructions. Computing a new expected digest from the
 files under test during startup would bypass that approval decision.
 
+## Inference cache boundaries
+
+The optional [session-bound KV profile](SSOT.md#181-optional-session-bound-inference-kv-cache)
+requires control of retained inference state. None of the current ASB
+launchers or external providers has been qualified for that profile.
+Approval of model files alone establishes no cache guarantee.
+
+- [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+  supports explicit mode on the Responses API for models such as GPT-6.2
+  Sol. With no breakpoints, explicit mode avoids prompt cache reads and
+  writes for that request. It cannot erase previous entries. Cache keys,
+  accounting and lifetime settings cannot confirm a session purge. ASB's
+  [public constructor](../pkg/llmruntime/openai.go) still rejects external
+  endpoints. Its internal client uses the chat completions format for
+  local servers.
+- [Claude prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+  has provider-specific isolation and refresh rules. A workspace and a
+  refreshable lifetime do not identify one live ASB channel or confirm
+  destruction at its end.
+- [llama.cpp slot erasure](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/README.md#L1357-L1366)
+  uses `POST /slots/{id_slot}?action=erase`. In that version, the
+  [server](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/server-context.cpp#L6304-L6330)
+  requires `--slot-save-path` for slot actions. ASB's managed launcher
+  does not enable it. An erased-token count covers one slot. An operator
+  would also need to account for shared memory, separate RAM and disk
+  caches and saved states. The [C API](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/include/llama.h#L791-L806)
+  distinguishes sequence removal from clearing the entire memory's data
+  buffers. Never clear a shared context on behalf of one tenant.
+
+These are interface observations as of 21 December 2026. No live provider
+or physical erasure test underlies them. A deployment requiring the profile
+must refuse dispatch when it cannot verify the backend's guarantees.
+
 ## Files and manifest
 
 Stage regular files under fixed `model/` and optional `adapter/` directories:

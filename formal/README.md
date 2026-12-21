@@ -5,6 +5,10 @@ claims. The repository source of truth remains `docs/SSOT.md`.
 
 The models are deliberately separated by their relationship to the Go tree:
 
+- [Session-bound inference KV cache](MODEL_MAP.md#session-bound-inference-kv-cache)
+  is an optional backend contract. Quint checks concurrent use, deadlines,
+  invalidation and cleanup. Tamarin checks operation binding and authenticated
+  completion. The current Go runtime does not implement the extension.
 - [Quint](quint/README.md) checks one-shot replay decisions under contention,
   store failures and expiry. The production model adds replica acknowledgements,
   primary loss and a verifier observing key disablement.

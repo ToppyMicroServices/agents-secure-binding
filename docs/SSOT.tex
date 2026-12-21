@@ -72,7 +72,7 @@
 \AfterEndEnvironment{longtable}{\endgroup}
 \RecustomVerbatimEnvironment{verbatim}{Verbatim}{fontsize=\small,breaklines,breakanywhere}
 \raggedbottom
-\fancyhead[R]{\sffamily\small\color{ink}Draft v0.5-review4}
+\fancyhead[R]{\sffamily\small\color{ink}Draft v0.5-review5}
 \ifLuaTeX
   \usepackage{selnolig}  % disable illegal ligatures
 \fi
@@ -96,7 +96,7 @@
 \section{Session-Bound Agent Identity
 Profile}\label{session-bound-agent-identity-profile}
 
-Draft v0.5-review4
+Draft v0.5-review5
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -1827,6 +1827,128 @@ result, not an authorization result.
 The broader RFC 9111 response-cache profile is non-normative for core
 identity binding and is kept in \nolinkurl{docs/http-cache-profile.md}.
 
+\subsubsection{18.1 Optional session-bound inference KV
+cache}\label{181-optional-session-bound-inference-kv-cache}
+
+This repository extension governs a model\textquotesingle s attention
+keys and values (KV) retained between generation requests. It covers
+implicit prefix caches, replicas and offloaded copies. Conversation
+history, response caching and one-shot replay reservations have separate
+lifetimes. The application controls admission and the inference backend
+controls the tensor storage.
+
+\textbf{KV-01. Selection and capability.} A Direct-Agent deployment MAY
+select \nolinkurl{asb.session-kv.v1} by trusted local policy before
+dispatch. It is off by default. Selection adds no claims, headers,
+exporter inputs, replay keys or changes to v1 acceptance. A peer MUST
+NOT select or weaken the policy. When selected, the application MUST
+establish that every participating backend enforces the following
+controls before sending any input. Unknown capability, an unsupported
+version or an uncontrolled cache MUST stop dispatch. An opaque
+provider\textquotesingle s routing key, retention option, reported hit
+or HTTP \texttt{no-store} alone cannot establish these guarantees.
+
+\textbf{KV-02. Isolation.} The verifier MUST assign a fresh,
+non-transferable local session identifier to each accepted live channel,
+including each resumption or reconnect. It MUST derive the cache
+partition from that identifier and all of the following trusted inputs.
+
+\begin{itemize}
+\tightlist
+\item
+  The verification profile, verifier, issuer, audience, exact grant
+  digest, authenticated principal, Agent and confirmation key, tenant
+  and service.
+\item
+  The authorized task or thread, delegation, effective permissions,
+  applicable attestation and local policy revision.
+\item
+  The serving backend and approved runtime, effective model weights,
+  adapter, tokenizer, template, inference configuration and approval
+  generation. An old approval MUST NOT revive when a digest recurs.
+\end{itemize}
+
+Each entry MUST have a fresh generation and bind the exact reusable
+token prefix, positions and other model inputs that affect that prefix,
+including system, tool and multimodal context. Use unambiguous,
+domain-separated representations and verify equality before use. Missing
+or ambiguous bindings MUST fail closed. A different partition or prefix
+MUST NOT read, extend or observe a hit on this entry. A separately
+authorized miss MAY allocate a fresh generation. A connection alone, a
+caller\textquotesingle s handle or a per-request exporter digest cannot
+identify the partition. A deployment that constrains model state MUST
+establish the approved state for this invocation, including runtime
+updates. A file digest alone is insufficient.
+
+\textbf{KV-03. Admission and reuse.} Each fill or reuse MUST follow a
+fresh successful Section 12 decision for the exact current request,
+including its own proof, policy checks and confirmed replay reservation.
+A retry requires a new decision. Before writing any copy, the controller
+MUST durably track its location and generation for recovery. The backend
+MUST check the live partition, generation, prefix and deadlines at the
+point of access and again before publishing a fill or releasing any
+derived output. These operations MUST serialize with invalidation across
+workers. Two different authorized requests may reuse the same prefix on
+one session. Neither a cache handle nor a prior acceptance grants
+authority. KV operations MUST NOT release or shorten a replay
+reservation.
+
+\textbf{KV-04. Retention.} Before a fill, the controller MUST set a
+finite absolute use deadline no later than the earliest of the creating
+assertion\textquotesingle s effective expiry, the session and policy
+deadlines and the allocation time plus a finite local retention limit.
+Each access MUST also respect the current assertion\textquotesingle s
+expiry and any tighter limit. At equality the corresponding permission
+expires. Hits, retries and refreshes MUST NOT extend the entry deadline.
+Uncertain time or rollback MUST prevent use.
+
+\textbf{KV-05. Invalidation and destruction.} At the entry deadline,
+session end, observed revocation, loss of trusted state, change of a
+bound authority or model, restart, eviction or explicit purge, the
+controller MUST immediately fence the affected generation. It MUST
+refuse further reads, late writes and output release, cancel or drain
+outstanding work, and initiate destruction of every copy. Recovery MUST
+start closed and reconcile outstanding cleanup before reassigning
+storage. A fenced generation MUST never reopen, even if trust returns.
+
+The application MUST support an explicit purge by an authorized local
+controller. It MUST resolve the target from trusted state and check the
+caller\textquotesingle s authority over that session before acting. A
+remote request, if supported, MUST pass Section 12 for the exact purge
+request. A handle alone conveys no authority. A session purge MUST close
+cache admission for that session even when the inventory is unavailable.
+This cutoff MUST serialize with admission and registration of new
+copies. The purge MUST cover every generation with outstanding state,
+including fills in progress and earlier cleanup still pending. An
+authorized retry MUST preserve the original target and return pending
+until destruction of every outstanding generation is confirmed. A purge
+MUST remain pending while its inventory is unavailable, incomplete or
+unverified. Only a verified complete inventory can establish that no
+generation requires confirmation. Automatic cleanup MUST proceed even
+after the session ends.
+
+The controller MUST keep a durable pending record until all workers have
+quiesced and authenticated completion evidence matches the recorded
+cleanup operation, identifies the backend, session, partition and
+generation, and covers every copy of that generation. The deployment
+MUST specify the destruction method and evidence required for each
+storage tier. Releasing a handle or clearing a lookup table is
+insufficient. Only after confirmation MAY the controller report
+destruction and release the allocation. On failure, timeout or lost
+acknowledgement it MUST keep the allocation inaccessible, retry
+idempotently and escalate at a finite local cleanup deadline. A stale
+acknowledgement, request for deletion, or passage of time MUST NOT count
+as completion. Logical denial is immediate at the local boundary.
+Physical erasure depends on the backend and its evidence contract.
+
+\textbf{KV-06. Disclosure.} Only authorized operators MAY receive
+diagnostic cache outcomes. Operator diagnostics MUST limit these
+outcomes to coarse states such as denied, cleanup pending or destruction
+confirmed. Diagnostics and provider routing hints MUST NOT carry
+prompts, tensors, credentials, binding material, partition identifiers
+or stable prefix digests. The application MUST NOT expose other
+partitions\textquotesingle{} cache status to callers.
+
 \subsection{19. Privacy and correlation
 controls}\label{19-privacy-and-correlation-controls}
 
@@ -2059,6 +2181,13 @@ Agent metadata, computation state, and authorization decisions.
 
 \subsection{25. Implementation status}\label{25-implementation-status}
 
+Section 18.1 is a target for application and backend implementations.
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/formal/MODEL_MAP.md\#session-bound-inference-kv-cache}{formal
+models} check selected properties. The Go verifier and model launchers
+do not implement this extension or certify any
+provider\textquotesingle s cache lifecycle.
+
 The reusable validator lives in \nolinkurl{pkg/atls/identitypolicy}. It
 implements the expected-versus-observed comparison model and
 session-bound assertion validation described in this profile. The client
@@ -2283,6 +2412,11 @@ the following are true for required-mode identity acceptance:
   gateway-routed deployments additionally validate a Gateway Route
   Assertion and do not treat gateway TLS binding as final-Agent proof.
 \end{itemize}
+
+A deployment claiming Section 18.1 MUST additionally demonstrate KV-01
+through KV-06 for every selected backend, including concurrent
+invalidation, recovery and evidence of destruction. Core v1 conformance
+alone makes no claim about inference state.
 
 \subsection{Appendix A. Identity Grant JWT claim
 map}\label{appendix-a-identity-grant-jwt-claim-map}
