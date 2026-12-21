@@ -45,7 +45,7 @@ func TestManagedRequestTimeoutBounds(t *testing.T) {
 			if _, err := NewManagedModel(context.Background(), ManagedModelConfig{RequestTimeout: test.value}); !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "request timeout") {
 				t.Errorf("bundle did not reject invalid timeout before copying model files: %v", err)
 			}
-			if _, err := startManagedServer(context.Background(), "", nil, test.value); !errors.Is(err, ErrInvalidConfig) {
+			if _, err := startManagedServer(context.Background(), "", nil, test.value, true); !errors.Is(err, ErrInvalidConfig) {
 				t.Errorf("server did not reject invalid timeout before starting command: %v", err)
 			}
 		})

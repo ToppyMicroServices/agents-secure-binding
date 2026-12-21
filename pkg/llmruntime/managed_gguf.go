@@ -54,13 +54,25 @@ type ManagedGGUFConfig struct {
 // This pins file bytes; it does not attest the operating system, dynamic
 // libraries, or another process running with the same user identity.
 type ManagedGGUF struct {
+	*managedServer
+}
+
+// All copies of the public handle must share the same admission lock and
+// cleanup state. Copying a handle must never create a second slot owner.
+type managedServer struct {
 	generator *openAICompatible
 	server    *exec.Cmd
-	wait      chan error
+	wait      chan struct{}
 	dir       string
 	closed    atomic.Bool
 	closeOnce sync.Once
 	closeErr  error
+
+	// Only a private, single-slot llama-server has an erase endpoint.
+	llama      bool
+	parentDone <-chan struct{}
+	slotMu     sync.Mutex
+	active     *kvLease
 }
 
 var _ Generator = (*ManagedGGUF)(nil)
@@ -101,20 +113,40 @@ func NewManagedGGUF(ctx context.Context, config ManagedGGUFConfig) (*ManagedGGUF
 	if err := copyVerifiedFile(config.ServerPath, serverPath, config.ServerSHA256, 0, true); err != nil {
 		return nil, err
 	}
-	command := exec.CommandContext(ctx, serverPath,
-		"--model", modelPath,
-		"--alias", managedModelAlias,
-		"--host", filepath.Join(dir, "llama.sock"),
-		"--no-webui")
-	command.Dir = dir
-	// Do not inherit loader or llama.cpp variables that can change loaded bytes.
-	command.Env = []string{}
-	managed, err := startManagedServer(ctx, dir, command, config.RequestTimeout)
+	command, err := llamaCommand(dir, serverPath, modelPath, "")
+	if err != nil {
+		return nil, err
+	}
+	managed, err := startManagedServer(ctx, dir, command, config.RequestTimeout, true)
 	if err != nil {
 		return nil, err
 	}
 	keepDir = true
 	return managed, nil
+}
+
+func llamaCommand(dir, server, model, adapter string) (*exec.Cmd, error) {
+	// llama.cpp requires a directory to enable slot actions. ASB never
+	// requests save or restore. Keep it separate from the approved model.
+	slots := filepath.Join(dir, "slots")
+	if err := os.Mkdir(slots, 0o700); err != nil {
+		return nil, fmt.Errorf("%w: private slot directory", ErrInvalidConfig)
+	}
+	args := []string{
+		"--model", model, "--alias", managedModelAlias,
+		"--host", filepath.Join(dir, "llama.sock"), "--no-webui",
+		"--parallel", "1", "--slots", "--slot-save-path", slots,
+		"--cache-ram", "0", "--ctx-checkpoints", "0",
+	}
+	if adapter != "" {
+		args = append(args, "--lora", adapter)
+	}
+	// Close must be able to run erase before killing the child, even on
+	// parent cancellation. startManagedServer owns the lifetime watcher.
+	command := exec.Command(server, args...)
+	command.Dir = dir
+	command.Env = []string{}
+	return command, nil
 }
 
 func resolveManagedRequestTimeout(timeout time.Duration) (time.Duration, error) {
@@ -127,7 +159,7 @@ func resolveManagedRequestTimeout(timeout time.Duration) (time.Duration, error) 
 	return timeout, nil
 }
 
-func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, timeout time.Duration) (*ManagedGGUF, error) {
+func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, timeout time.Duration, llama bool) (*ManagedGGUF, error) {
 	timeout, err := resolveManagedRequestTimeout(timeout)
 	if err != nil {
 		return nil, err
@@ -153,17 +185,44 @@ func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, time
 		transport.CloseIdleConnections()
 		return nil, fmt.Errorf("%w: start verified server", ErrProvider)
 	}
-	wait := make(chan error, 1)
+	wait := make(chan struct{})
 	go func() {
-		wait <- command.Wait()
+		_ = command.Wait()
 		close(wait)
 	}()
-	managed := &ManagedGGUF{generator: generator, server: command, wait: wait, dir: dir}
+	managed := &managedServer{
+		generator: generator, server: command, wait: wait, dir: dir,
+		llama: llama, parentDone: ctx.Done(),
+	}
 	if err := awaitManagedReady(ctx, client, wait); err != nil {
-		_ = managed.Close()
+		_ = managed.close()
 		return nil, err
 	}
-	return managed, nil
+	if llama {
+		if err := managed.checkSlot(ctx); err != nil {
+			_ = managed.close()
+			return nil, err
+		}
+		go func() {
+			select {
+			case <-managed.parentDone:
+				_ = managed.close()
+			case <-wait:
+			}
+		}()
+	}
+	return &ManagedGGUF{managedServer: managed}, nil
+}
+
+func (g *managedServer) stopped() bool {
+	select {
+	case <-g.parentDone:
+		return true
+	case <-g.wait:
+		return true
+	default:
+		return g.closed.Load()
+	}
 }
 
 func validSHA256(value string) bool {
@@ -230,7 +289,7 @@ func copyVerifiedFile(sourcePath, destinationPath, expected string, expectedSize
 	return nil
 }
 
-func awaitManagedReady(ctx context.Context, client *http.Client, wait <-chan error) error {
+func awaitManagedReady(ctx context.Context, client *http.Client, wait <-chan struct{}) error {
 	startup, cancel := context.WithTimeout(ctx, managedStartupTimeout)
 	defer cancel()
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -258,25 +317,54 @@ func awaitManagedReady(ctx context.Context, client *http.Client, wait <-chan err
 	}
 }
 
-// Generate uses only the verified, privately launched model instance.
+// Generate scopes llama.cpp cache state to one call. It withholds the result
+// until slot erasure is confirmed, including on a long-lived Agent B server.
 func (g *ManagedGGUF) Generate(ctx context.Context, request Request) (Response, error) {
-	if g == nil || g.closed.Load() {
+	if g == nil || g.managedServer == nil || g.stopped() {
 		return Response{}, fmt.Errorf("%w: managed server is closed", ErrProvider)
 	}
-	return g.generator.Generate(ctx, request)
+	if !g.llama {
+		return g.generator.Generate(ctx, request)
+	}
+	session, err := g.BeginKVSession(ctx)
+	if err != nil {
+		return Response{}, err
+	}
+	response, generateErr := session.Generate(ctx, request)
+	if err := session.Close(); err != nil && !errors.Is(generateErr, err) {
+		return Response{}, errors.Join(generateErr, err)
+	}
+	if generateErr != nil {
+		return Response{}, generateErr
+	}
+	if ctx.Err() != nil || g.stopped() {
+		return Response{}, ErrProvider
+	}
+	return response, nil
 }
 
-// Close stops the server and removes its private model and executable copies.
+// Close fences admission, attempts any outstanding erasure, then stops the
+// server and removes its private files. A failed erase remains an error.
 func (g *ManagedGGUF) Close() error {
-	if g == nil {
+	if g == nil || g.managedServer == nil {
 		return nil
 	}
+	return g.managedServer.close()
+}
+
+func (g *managedServer) close() error {
 	g.closeOnce.Do(func() {
+		g.slotMu.Lock()
 		g.closed.Store(true)
-		g.generator.client.Transport.(*http.Transport).CloseIdleConnections()
+		active := g.active
+		g.slotMu.Unlock()
+		if active != nil {
+			g.closeErr = active.close()
+		}
+		g.generator.client.CloseIdleConnections()
 		_ = g.server.Process.Kill()
 		<-g.wait
-		g.closeErr = os.RemoveAll(g.dir)
+		g.closeErr = errors.Join(g.closeErr, os.RemoveAll(g.dir))
 	})
 	return g.closeErr
 }

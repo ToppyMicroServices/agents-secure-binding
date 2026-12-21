@@ -54,7 +54,7 @@ func NewManagedModel(ctx context.Context, config ManagedModelConfig) (*ManagedGG
 	if err != nil {
 		return nil, err
 	}
-	managed, err := startManagedServer(ctx, bundle.Directory(), command, config.RequestTimeout)
+	managed, err := startManagedServer(ctx, bundle.Directory(), command, config.RequestTimeout, bundle.Format() == formatGGUF)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,6 @@ func NewManagedModel(ctx context.Context, config ManagedModelConfig) (*ManagedGG
 func managedBundleCommand(ctx context.Context, bundle *PreparedModelBundle, config ManagedModelConfig) (*exec.Cmd, error) {
 	dir := bundle.Directory()
 	socket := filepath.Join(dir, "llama.sock")
-	var command *exec.Cmd
 	if bundle.Format() == formatGGUF {
 		server := filepath.Join(dir, "llama-server")
 		if !validAbsolutePath(config.ServerPath) || !validSHA256(config.ServerSHA256) {
@@ -74,18 +73,11 @@ func managedBundleCommand(ctx context.Context, bundle *PreparedModelBundle, conf
 		if err := copyVerifiedFile(config.ServerPath, server, config.ServerSHA256, 0, true); err != nil {
 			return nil, err
 		}
-		arguments := []string{"--model", bundle.ModelPath(), "--alias", managedModelAlias, "--host", socket, "--no-webui"}
-		if bundle.HasAdapter() {
-			arguments = append(arguments, "--lora", bundle.AdapterPath())
-		}
-		command = exec.CommandContext(ctx, server, arguments...)
-		command.Env = []string{}
-	} else {
-		var err error
-		command, err = transformersCommand(ctx, bundle, config, socket)
-		if err != nil {
-			return nil, err
-		}
+		return llamaCommand(dir, server, bundle.ModelPath(), bundle.AdapterPath())
+	}
+	command, err := transformersCommand(ctx, bundle, config, socket)
+	if err != nil {
+		return nil, err
 	}
 	command.Dir = dir
 	return command, nil
