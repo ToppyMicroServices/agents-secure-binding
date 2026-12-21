@@ -31,10 +31,14 @@ do not change the public draft or Direct-Agent v1.
 > At expiry, channel closure, observed revocation, a change of bound
 > state, or authorized purge, the runtime MUST prevent further use and
 > publication of in-flight results. It MUST initiate destruction and
-> keep the state inaccessible. It MUST NOT report completion without
-> authenticated evidence that all copies of the affected generation
-> have been removed. Uncertain completion MUST remain pending.
-> Destruction MUST NOT shorten replay protection.
+> keep the state inaccessible. A session purge MUST close cache admission
+> even when its inventory is unavailable. The cutoff MUST serialize with
+> new allocations so the purge covers all outstanding generations,
+> including in-flight fills. The profile MUST require
+> authenticated evidence that matches the recorded cleanup and confirms
+> destruction of all copies of each outstanding generation. An unverified
+> inventory or uncertain completion MUST remain pending. Destruction MUST
+> NOT shorten replay protection.
 
 ## Guarantees and evidence
 

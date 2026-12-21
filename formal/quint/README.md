@@ -131,15 +131,26 @@ All seven invariants and both reachability searches passed. The model
 SHA-256 is `b8273069e78a2692f8c80856990784792ebfa60a45c06caa3bd6d190381332f2`.
 
 [SessionPurge.qnt](SessionPurge.qnt) checks aggregation across two
-sessions. Session 1 has one generation and can allocate another as its
-purge begins. Session 2 has a matching generation number. The purge
-atomically closes admission and snapshots the inventory. Receipts can
-arrive in either order, including duplicates and unrelated receipts.
-The two runs cover both orderings of allocation and purge. TLC checked
-`isolatedPurge`, `closedInventory` and `completePurge` on **12 distinct
-states** (depth 5, empty queue). A separate search reached confirmation
-for both generations while preserving the other session. The model
-SHA-256 is `6c8394f449a53a86f9b653a34adc4b6b74e859ba677a463eafbca95d957ae5e7`.
+sessions. Session 1 starts with zero or one generation and can allocate
+another before its purge. Session 2 has a matching generation number.
+Purge closes admission in one transition, including when the inventory
+needs reconciliation. A verified empty inventory permits confirmation.
+An unreconciled inventory keeps the purge pending. A trusted reconciliation
+returns the complete durable inventory. Receipts can arrive in either
+order, including duplicates and unrelated receipts.
+
+The five named runs cover both orderings of allocation and purge, a
+verified empty inventory, and reconciliation of empty and occupied
+inventories. TLC checked `isolatedPurge`, `closedInventory`, `completePurge`
+and `unverifiedInventoryStaysPending` on **24 distinct states** from four
+initial states (depth 5, empty queue). Three separate searches reach confirmation for both
+generations while preserving the other session, an empty purge pending
+inventory verification, and confirmation of a verified empty purge. The
+model SHA-256 is `2654d0e6133549ec82c374ed6b8246773a94fc516654db6e80e586c89d9f819b`.
+
+In isolated model copies, `isolationTest` detected removal of binding
+equality, `replayTest` detected reuse of a consumed reservation, and
+`unknownEmptyTest` detected confirmation before inventory verification.
 
 These finite safety checks assume a serializable controller, a trustworthy
 clock, persistent inventory and correct backend reports. Restart models

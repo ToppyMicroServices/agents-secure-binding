@@ -54,6 +54,10 @@ spec="$dir/SessionPurge.qnt"
 quint typecheck "$spec"
 quint test "$spec" --backend=typescript
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
-    --invariants isolatedPurge closedInventory completePurge
+    --invariants isolatedPurge closedInventory completePurge unverifiedInventoryStaysPending
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'status == "confirmed" and confirmed == Set(first, second) and inventory == Set(neighbor)'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'status == "pending" and not(verified) and atPurge == Set()'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'status == "confirmed" and verified and atPurge == Set()'

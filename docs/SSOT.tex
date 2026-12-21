@@ -1914,18 +1914,25 @@ storage. A fenced generation MUST never reopen, even if trust returns.
 The application MUST support an explicit purge by an authorized local
 controller. It MUST resolve the target from trusted state and check the
 caller\textquotesingle s authority over that session before acting. A
-remote request, if supported, MUST pass Section 12 for the purge action.
-A session purge MUST close admission for the session and cover all its
-generations, including fills in progress. Repeating it MUST preserve the
-original target and return pending until every generation is confirmed.
-A handle alone conveys no authority. Automatic cleanup MUST proceed even
+remote request, if supported, MUST pass Section 12 for the exact purge
+request. A handle alone conveys no authority. A session purge MUST close
+cache admission for that session even when the inventory is unavailable.
+This cutoff MUST serialize with admission and registration of new
+copies. The purge MUST cover every generation with outstanding state,
+including fills in progress and earlier cleanup still pending. An
+authorized retry MUST preserve the original target and return pending
+until destruction of every outstanding generation is confirmed. A purge
+MUST remain pending while its inventory is unavailable, incomplete or
+unverified. Only a verified complete inventory can establish that no
+generation requires confirmation. Automatic cleanup MUST proceed even
 after the session ends.
 
 The controller MUST keep a durable pending record until all workers have
-quiesced and authenticated completion evidence identifies the same
-backend, session, partition and generation and covers every copy. The
-deployment MUST specify the destruction method and evidence required for
-each storage tier. Releasing a handle or clearing a lookup table is
+quiesced and authenticated completion evidence matches the recorded
+cleanup operation, identifies the backend, session, partition and
+generation, and covers every copy of that generation. The deployment
+MUST specify the destruction method and evidence required for each
+storage tier. Releasing a handle or clearing a lookup table is
 insufficient. Only after confirmation MAY the controller report
 destruction and release the allocation. On failure, timeout or lost
 acknowledgement it MUST keep the allocation inaccessible, retry
@@ -1934,7 +1941,8 @@ acknowledgement, request for deletion, or passage of time MUST NOT count
 as completion. Logical denial is immediate at the local boundary.
 Physical erasure depends on the backend and its evidence contract.
 
-\textbf{KV-06. Disclosure.} Operator diagnostics MUST limit cache
+\textbf{KV-06. Disclosure.} Only authorized operators MAY receive
+diagnostic cache outcomes. Operator diagnostics MUST limit these
 outcomes to coarse states such as denied, cleanup pending or destruction
 confirmed. Diagnostics and provider routing hints MUST NOT carry
 prompts, tensors, credentials, binding material, partition identifiers
