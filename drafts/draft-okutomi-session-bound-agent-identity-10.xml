@@ -468,6 +468,7 @@ alg || kty || kid || key_status || public_key_thumbprint</sourcecode>
 <section anchor="security-considerations" numbered="true"><name>Security Considerations</name>
 <t>JWT- or JWS-based binding profiles MUST follow <xref target="RFC8725"/>, including issuer and subject validation, audience validation, algorithm verification, explicit typing when applicable, and mutually exclusive validation rules for different token types.</t>
 <t>TLS deployments rely on <xref target="RFC9846"/> and the deployment recommendations in <xref target="RFC9325"/>. Local policy selects the trust roots for the deployment.</t>
+<t>Session binding alone does not guarantee the erasure of cached inference state upon session termination.</t>
 <section anchor="diagnostics" numbered="true"><name>Diagnostics</name>
 <t>Diagnostics SHOULD record the check, field, and error class. They SHOULD NOT echo raw peer values.</t>
 <t>Local diagnostics SHOULD distinguish a failed check from missing input, an unsupported verifier capability, or a check left untried. Each prevents acceptance if the check is required. External responses can group these reasons under the disclosure policy.</t>

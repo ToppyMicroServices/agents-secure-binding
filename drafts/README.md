@@ -11,35 +11,6 @@ The [Go case index and integration notes](GO_CONFORMANCE.md) describe
 the experimental implementations and the test for each of the 44 rejection
 cases. Run `sh scripts/test-draft10-go.sh` to check the named evidence.
 
-## Proposed wording for session-bound inference state
-
-This editorial suggestion for Sections 14 and 20 is separate from the
-current RFCXML and its 44 rejection cases. The [repository profile](../docs/SSOT.md#181-optional-session-bound-inference-kv-cache)
-and its [models](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
-do not change the public draft or Direct-Agent v1.
-
-> When a binding profile requires session-bound inference state, the
-> verifier MUST establish before dispatch that the runtime confines
-> reuse to the same channel instance, tenant, actor, task, effective
-> authority, approved model state and input prefix. This includes
-> attention keys and values retained between requests. Each request
-> MUST pass a fresh acceptance decision. If the verifier cannot establish
-> the required controls, it MUST withhold dispatch.
->
-> The profile MUST specify a finite retention limit bounded by the
-> originating assertion and local policy. Reuse MUST NOT extend it.
-> At expiry, channel closure, observed revocation, a change of bound
-> state, or authorized purge, the runtime MUST prevent further use and
-> publication of in-flight results. It MUST initiate destruction and
-> keep the state inaccessible. A session purge MUST close cache admission
-> even when its inventory is unavailable. The cutoff MUST serialize with
-> new allocations so the purge covers all outstanding generations,
-> including in-flight fills. The profile MUST require
-> authenticated evidence that matches the recorded cleanup and confirms
-> destruction of all copies of each outstanding generation. An unverified
-> inventory or uncertain completion MUST remain pending. Destruction MUST
-> NOT shorten replay protection.
-
 ## Guarantees and evidence
 
 Section numbers below refer to this proposal. Each row identifies the
