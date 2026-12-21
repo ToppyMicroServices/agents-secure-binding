@@ -362,17 +362,9 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "journalctl", append(w, "--output=json", "--lines=2")...)
-		pipe, err := cmd.StdoutPipe()
-		if err != nil || cmd.Start() != nil {
-			t.Fatal("journal envelope unavailable")
-		}
-		raw, readErr := io.ReadAll(io.LimitReader(pipe, envelopeLimit+1))
-		if readErr != nil || len(raw) > envelopeLimit {
-			cancel()
-		}
-		waitErr := cmd.Wait()
-		if readErr != nil || waitErr != nil || len(raw) > envelopeLimit {
-			t.Fatal("journal envelope incomplete or oversized")
+		raw, err := captureJournalEnvelope(cmd, cancel)
+		if err != nil {
+			t.Fatal(err)
 		}
 		envelope, ok := journalEnvelope(raw, identity)
 		if !ok {
