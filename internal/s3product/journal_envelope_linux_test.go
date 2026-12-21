@@ -140,6 +140,21 @@ func TestO09EnvelopeControls(t *testing.T) {
 	if !ok {
 		t.Fatal("missing first capture")
 	}
+	t.Run("size_boundary", func(t *testing.T) {
+		raw := encode()
+		atLimit := append(raw, bytes.Repeat([]byte(" "), 65536-len(raw))...)
+		fields, ok := journalEnvelope(atLimit, identity)
+		if !ok || !maps.Equal(left, fields) {
+			t.Fatal("valid 65536-byte envelope must retain the original fields")
+		}
+		overLimit := append(atLimit, ' ')
+		if !json.Valid(overLimit) {
+			t.Fatal("oversize control must still be valid JSON")
+		}
+		if _, ok := journalEnvelope(overLimit, identity); ok {
+			t.Fatal("valid 65537-byte envelope exceeded the capture limit")
+		}
+	})
 	second := identity
 	second.invocation = "abcdef0123456789abcdef0123456789"
 	if differentInvocation(identity.invocation, identity.invocation) || !differentInvocation(identity.invocation, second.invocation) {
