@@ -34,16 +34,77 @@ Approval of model files alone establishes no cache guarantee.
 - [llama.cpp slot erasure](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/README.md#L1357-L1366)
   uses `POST /slots/{id_slot}?action=erase`. In that version, the
   [server](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/server-context.cpp#L6304-L6330)
-  requires `--slot-save-path` for slot actions. ASB's managed launcher
-  does not enable it. An erased-token count covers one slot. An operator
-  would also need to account for shared memory, separate RAM and disk
-  caches and saved states. The [C API](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/include/llama.h#L791-L806)
+  requires `--slot-save-path` for slot actions. ASB sets a private
+  directory and uses only the erase action. An erased-token count
+  covers one slot. The [C API](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/include/llama.h#L791-L806)
   distinguishes sequence removal from clearing the entire memory's data
   buffers. Never clear a shared context on behalf of one tenant.
 
 These are interface observations as of 21 December 2026. No live provider
 or physical erasure test underlies them. A deployment requiring the profile
 must refuse dispatch when it cannot verify the backend's guarantees.
+
+## Managed llama.cpp slot cleanup
+
+The single-GGUF and GGUF bundle launchers use one exclusive slot per
+private server. They set `--parallel 1 --slots --cache-ram 0 --ctx-checkpoints 0`
+and never enable the disk prompt cache. Startup verifies the slot API over
+the private Unix socket before sending a prompt. A binary without these
+options or responses cannot serve this workflow. Transformers and external
+endpoints receive no slot commands.
+
+The existing `ManagedGGUF.Generate` call scopes the slot to one generation.
+The A2A example uses this path for both agents. In particular, Agent B can
+outlive the TLS connection. ASB erases the slot before returning the text,
+even if the channel stays open. No cached prefix passes to a second request.
+Concurrent admissions to an occupied server fail. Use separate managed
+instances for concurrent work.
+
+For explicit control, a trusted local application can call
+[`managed.BeginKVSession(sessionCtx)`](../pkg/llmruntime/kv_session.go)
+after its ASB checks, with a context cancelled at the end of the accepted
+session. Keep the returned object local to that owner. It supports one
+`session.Generate(ctx, request)`. Call `session.Purge(ctx)` for manual
+erasure or `session.Close()` for normal termination. Either ends admission.
+Cancellation of the session context also starts cleanup. Check the returned
+error from `Close` to wait for confirmation, including after cancellation.
+A cancelled purge waiter leaves cleanup running. No remote peer can select
+a slot or request a purge through the v1 wire protocol.
+
+ASB fences the lease, drains or cancels work and suppresses late output.
+For a completed generation it checks the idle slot's token count, sends
+`POST /slots/0?action=erase`, verifies the exact slot and erased count,
+then reads `GET /slots` again. The only slot must be idle with
+`n_prompt_tokens` equal to zero. A never-used slot can omit the count and
+task ID together. Startup exercises the same erase and readback.
+
+On `llmruntime.ErrKVUnconfirmed`, withhold the result. A failed readback
+can be retried with `Purge` on the same session. An ambiguous generation
+or erase delivery prevents reuse of the server. Close that runtime and
+investigate the unconfirmed cleanup before replacing it. A stale session
+cannot clear a later owner's slot.
+
+Confirmation concerns llama.cpp's logical prompt state. It assumes the
+pinned server and host report truthfully. It cannot establish physical
+zeroization, crash recovery or destruction of every copy under SSOT §18.1.
+
+### Local slot test
+
+The loopback workflow tests use a mock server. To exercise a real CPU
+server, use the llama.cpp revision linked above, a self-contained pinned
+binary, and Python with NumPy and the dependencies of its `gguf-py`
+package. The [fixture generator](../scripts/make-llama-slot-fixture.py)
+creates a one-block GGUF with a deterministic two-token completion.
+Set `ASB_TEST_LLAMA_SERVER` to the absolute executable path and
+`ASB_TEST_LLAMA_SERVER_SHA256` to its trusted `sha256:` digest.
+
+```sh
+out=$(mktemp -d)
+PYTHONPATH="$LLAMA_CPP/gguf-py" python3 -B scripts/make-llama-slot-fixture.py "$out/model"
+export ASB_TEST_LLAMA_GGUF="$out/model/tiny.gguf"
+export ASB_TEST_LLAMA_GGUF_SHA256=sha256:bb541631ae5f46244c831f948e0fc026660a20936a13acee3bce358bccdd4bc4
+go test -race -count=1 -v ./pkg/llmruntime -run '^TestManagedLlamaSlotIntegration$'
+```
 
 ## Files and manifest
 
