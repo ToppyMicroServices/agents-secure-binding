@@ -22,16 +22,21 @@ var invariantFields = map[string]bool{
 	"_SELINUX_CONTEXT": true, "_NAMESPACE": true, "SYSLOG_IDENTIFIER": true,
 	"PRIORITY": true, "SYSLOG_FACILITY": true, "__SEQNUM_ID": true,
 }
-var decimalField = regexp.MustCompile(`^[0-9]+$`)
-var idField = regexp.MustCompile(`^[0-9a-f]{32}$`)
-var cursorField = regexp.MustCompile(`^s=[0-9a-f]{32};i=[0-9a-f]+;b=[0-9a-f]{32};m=[0-9a-f]+;t=[0-9a-f]+;x=[0-9a-f]+$`)
+
+var (
+	decimalField = regexp.MustCompile(`^[0-9]+$`)
+	idField      = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	cursorField  = regexp.MustCompile(`^s=[0-9a-f]{32};i=[0-9a-f]+;b=[0-9a-f]{32};m=[0-9a-f]+;t=[0-9a-f]+;x=[0-9a-f]+$`)
+)
 
 // A second entry, repeated JSON key, array of multiple values, truncation,
 // or absent capture control makes the entire invocation unqualified.
 type journalIdentity struct{ invocation, pid, uid, gid string }
 
-const serviceExe = "/usr/local/bin/asb-s3"
-const envelopeLimit = 64 << 10
+const (
+	serviceExe    = "/usr/local/bin/asb-s3"
+	envelopeLimit = 64 << 10
+)
 
 // The unit uses ExecStart directly, without SyslogIdentifier or SyslogLevel
 // overrides. systemd defaults to the executable basename and info (6).
