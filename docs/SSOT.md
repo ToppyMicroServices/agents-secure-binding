@@ -794,8 +794,9 @@ This contract assumes honest measured guest enforcement, authentic device
 and channel observations and an effective fence at each use. It makes no
 claim of physical proximity, correct computation or protection from a
 compromised controller. GPU attestation alone does not measure a model
-or prove execution. The repository models this contract and supplies no
-NVIDIA verifier or qualified GPU execution path.
+or prove execution. The optional [single-GPU controller](composite-attestation.md)
+checks signed appraisals. Deployments must supply the platform verifiers,
+protected path monitoring and device fencing. Hardware qualification remains open.
 
 ## 12. Verification model
 

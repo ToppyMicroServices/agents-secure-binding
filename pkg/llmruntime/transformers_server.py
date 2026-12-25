@@ -268,7 +268,7 @@ class ModelEngine:
             bos_token_id=self.tokenizer.bos_token_id,
         )
 
-    def complete(self, messages):
+    def complete(self, messages, *, before_use=None):
         encoded = self.tokenizer.apply_chat_template(
             messages, tokenize=True, add_generation_prompt=True,
             return_tensors="pt", return_dict=True,
@@ -276,8 +276,14 @@ class ModelEngine:
         token_count = encoded["input_ids"].shape[-1]
         if token_count == 0 or token_count > self.input_limit:
             raise ValueError("input token limit exceeded")
+        # The composite worker rechecks after tokenization and again after
+        # transfer. Existing private HTTP callers have no additional hook.
+        if before_use is not None:
+            before_use("transfer")
         encoded = {key: value.to(self.device) for key, value in encoded.items()}
         with self.torch.inference_mode():
+            if before_use is not None:
+                before_use("generate")
             output = self.model.generate(**encoded, generation_config=self.generation_config)
         text = self.tokenizer.decode(output[0][token_count:], skip_special_tokens=True).strip()
         if not text or len(text.encode("utf-8")) > MAX_OUTPUT_BYTES:

@@ -127,7 +127,7 @@ jobs:
 
       - name: Test managed Transformers request and loading policy
         if: matrix.module == 'pkg'
-        run: python3 -B -m unittest discover -s pkg/llmruntime -p 'transformers_server_test.py'
+        run: python3 -I -S -B -m unittest discover -s pkg/llmruntime -p '*_test.py'
 
       - name: Qualify nested PID namespace teardown
         if: matrix.module == 'agent'

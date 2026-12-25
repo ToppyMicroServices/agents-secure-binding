@@ -100,7 +100,11 @@ adds an opt-in inference gate. The [v1 compatibility tests](#v1-byte-and-replay-
 cover the underlying encodings. The existing production
 [attestation result](../pkg/production/attestation.go) checks a signed
 appraisal against the binder and local policy. It does not establish
-the GPU path. Neither model represents a deployed NVIDIA verifier.
+the GPU path. The [composite controller](../pkg/llmruntime/composite)
+checks two additional signed appraisals. Its [single-request worker](../docs/composite-attestation.md)
+observes the CUDA target before tensor transfer and generation. The models
+assume atomic use and fencing. A Go permission sent to a worker cannot
+by itself enforce either property on a physical GPU.
 
 | Requirement | [Quint](quint/README.md#composite-attestation) and [Tamarin](tamarin/README.md#composite-attestation) | Independent deployment evidence still required |
 | --- | --- | --- |
