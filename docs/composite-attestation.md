@@ -13,6 +13,20 @@ provide platform appraisal and a live driver-backed allocation through
 or SPDM verifier for this path. A missing integration denies inference.
 The synthetic tests do not qualify hardware.
 
+## Relationship to SBAIP
+
+[Public SBAIP-09 and the local -10 proposal](ietf-draft-alignment.md#inference-and-session-continuity)
+both cover operation-bound appraisal when policy constrains model state
+(§14). This controller uses the attested **production v1** path. The server
+checks that the caller's proof binds the authenticated client key and
+this TLS channel. The Agent's grant-authorized proof-signing key can
+differ from its mTLS client key. The controller verifies separate signed
+appraisals of the serving TEE and GPU. The client receives
+only the text response. If model policy applies when a later operation
+uses that response, it needs separate evidence linking the prediction to
+the producing run. The experimental
+[`Draft10Profile`](../drafts/GO_CONFORMANCE.md) is a separate verifier.
+
 ## Connecting an application
 
 Choose the profile in the measured service's local configuration before
@@ -105,12 +119,14 @@ appraisals. Set `AllowPublicPreload` only for public weights and adapters
 approved for this placement. Keep confidential weights, remote loading,
 multi-GPU transfers, streaming and batching out of this path.
 
-This worker has no cross-request KV reuse. [KV-02](SSOT.md#181-optional-session-bound-inference-kv-cache)
-still applies when selected. A future continuity or explicit transfer grant
-would govern retained state independently. It could never carry an execution
-permit across a reconnect. Reappraise the destination, authorize the cache
-and its transfer path separately, honor revocation and purge, and preserve
-the original retention ceiling. No such transfer is enabled here.
+This worker has no cross-request KV reuse. Even if the application
+[continues the same task](ietf-draft-alignment.md#what-can-survive-a-reconnect),
+a new connection requires fresh execution checks. The optional
+[KV-02 rule](SSOT.md#181-optional-session-bound-inference-kv-cache) gives
+that connection a new cache partition. Any future transfer profile would
+need separate authorization for the state and transfer path, a fresh
+destination appraisal, revocation and purge checks, and the original
+retention ceiling.
 
 ## Reproduce the synthetic controls
 

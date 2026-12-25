@@ -11,6 +11,12 @@ The [Go case index and integration notes](GO_CONFORMANCE.md) describe
 the experimental implementations and the test for each of the 44 rejection
 cases. Run `sh scripts/test-draft10-go.sh` to check the named evidence.
 
+See [inference and session continuity](../docs/ietf-draft-alignment.md#inference-and-session-continuity)
+for the scope of §§9, 14, 16, 20 and 21. The references on device assignment
+and inference evidence (§9) and KV cleanup and transfer (§21) are informative.
+They add no rejection cases or required hardware. The optional ASB execution
+and KV profiles remain separate from the 44 cases.
+
 ## Guarantees and evidence
 
 Section numbers below refer to this proposal. Each row identifies the
