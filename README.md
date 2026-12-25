@@ -286,6 +286,11 @@ the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md), the
 [experimental v2 profile](docs/draft06-a2a-profile.md) and the
 [comparison with published SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
 
+For inference, [compare public SBAIP-09, the local -10 proposal and ASB](docs/ietf-draft-alignment.md#inference-and-session-continuity).
+ASB adds optional checks for the GPU that actually runs a request and for
+the retained KV state a request may use. Continuing an application session
+does not carry either permission to a new connection.
+
 ## Agent-to-Human participation
 
 There is no package or product literally named `agent2human`. The v2

@@ -42,8 +42,10 @@ defines the reference encoding and Section 11.2 specifies the deployed
 `pkg/production` encoding. A deployment MUST select one locally before
 verification. The same token version does not imply identical exporter inputs
 or replay namespaces. Section 16 gives the matching replay rules. The
-[public-draft comparison](ietf-draft-alignment.md) records the separate
-experimental V2 profile and the limits of interoperability.
+[draft comparison](ietf-draft-alignment.md) distinguishes public SBAIP-09,
+the local SBAIP-10 proposal and ASB's experimental V2 profiles. Sections
+11.3 and 18.1 are optional ASB extensions. ASB specifies the live GPU
+path checks and KV isolation rules for deployments that select them.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and

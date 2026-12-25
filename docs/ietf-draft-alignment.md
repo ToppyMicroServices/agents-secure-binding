@@ -1,6 +1,10 @@
 # ASB and the December 2026 Internet-Drafts
 
-Compared on 18 December 2026. The [SSOT](SSOT.md) defines repository behavior.
+The [SSOT](SSOT.md) defines repository behavior. The initial comparison
+dates from 18 December 2026. On 25 December we rechecked the public
+revisions and XML hashes below and compared the [inference profiles](#inference-and-session-continuity)
+with the local SBAIP-10 proposal.
+
 The [supported API](API_COMPATIBILITY.md) preserves the Direct-Agent v1 wire
 profile across the Go module migration to `/v2`. [`draft06-v2`](draft06-a2a-profile.md)
 remains an experimental profile name. Neither profile claims full conformance
@@ -58,7 +62,7 @@ the document link alongside each section number or test ID.
   ASCII prefix `EXPERIMENTAL`. Neither v1 `Attestation` nor the example's
   `EXPORTER-Agents-Secure-Binding-A2A-v2` appeared in the
   [IANA TLS Exporter Labels registry](https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#exporter-labels)
-  on the comparison date. Neither begins with that prefix. Preserve existing
+  on 18 December 2026. Neither begins with that prefix. Preserve existing
   labels for compatibility. A future interoperable profile needs appropriate
   registration or a separately versioned private label, without fallback.
 - [Sections 15–16](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-16) reserve the nonce in a verifier or
@@ -76,6 +80,108 @@ the document link alongside each section number or test ID.
   operation identifier and request digest. Enforce at most one start for
   a non-idempotent operation and reconcile uncertain effects. A replay mark
   alone cannot establish the outcome.
+
+## Inference and session continuity
+
+The section numbers here apply to both [public SBAIP-09](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09)
+and the [unpublished SBAIP-10 proposal](../drafts/draft-okutomi-session-bound-agent-identity-10.xml)
+unless a revision is named. The optional ASB profiles below preserve
+Direct-Agent v1's wire format, exporter construction and replay rules.
+Selecting either one leaves the §13.2 interoperability differences above
+in place.
+
+### What the verifier accepts and where inference runs
+
+[§2](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-2)
+defines context diversion as accepting evidence from one interaction as
+authority for another. In [§6](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-6),
+D1 checks the appraisal, D2 binds evidence to the channel, D6 identifies
+the requested resource or operation and D7 checks effective authorization.
+Identifying the requested operation does not identify the GPU that runs it.
+
+Both revisions already require operation-bound appraisal **when policy
+constrains model state**. [§14](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-14)
+covers the approved starting state and update rules throughout the run.
+A later operation relying on a prediction must link it to its producing
+run and check the state and updates. A checkpoint digest alone cannot
+establish this. Neither revision prescribes a CPU TEE, NVIDIA CC or a
+particular device protocol.
+
+The local -10 proposal cites two examples in §9. The [RATS device
+assignment draft](https://datatracker.ietf.org/doc/html/draft-ietf-rats-eat-da-01)
+describes evidence about a device assigned to a trusted VM. The [inference
+binding draft](https://datatracker.ietf.org/doc/html/draft-elekula-rats-ai-inference-binding-00)
+discusses evidence linking a request to execution and the delivered result.
+These are informative references. ASB does not require either format.
+
+The [ASB controller](composite-attestation.md) makes two distinct checks.
+
+1. [SSOT §11.2](SSOT.md#112-supported-direct-agent-v1-production-binding)
+   supplies the production v1 binding. The server checks the **caller**
+   by verifying the proof and attestation for the live mTLS channel and
+   exact request.
+2. [SSOT §11.3](SSOT.md#113-optional-composite-attestation-profile)
+   adds a **serving-side** check. The controller binds its endpoint key
+   and the inference request to signed CPU and GPU appraisals. It compares
+   the authenticated link peer with the appraised GPU and checks the live
+   worker, model and CUDA context at input, submission and output. Even two
+   genuine reports for one request cannot establish this link on their own.
+
+The controller runs a fixed configuration. Its fresh worker generation
+cannot substitute for §14's independent approval counter when rollback
+protection is required. The separate experimental [draft-10 evidence adapter](../pkg/production/draft10_evidence.go)
+checks invocation, later prediction use and approval generation. The
+[§15.2 rejection tests](../drafts/GO_CONFORMANCE.md#what-each-case-exercises)
+for cases 11–14 and the [ASB execution models](../formal/MODEL_MAP.md#composite-attestation)
+test different obligations. The draft cases reject missing channel or
+model evidence. The ASB models also check the selected path at use.
+Neither qualifies a physical GPU path.
+
+### What can survive a reconnect
+
+[§16](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-16)
+allows a logical application session to span channels when the profile
+supports continuation. Reconnection or TLS resumption creates a new
+channel. Authenticate and rebind the session state, require a fresh proof
+and decision, and use the earlier of the old and new assertion expiries.
+Changing the task, target or delegation requires separate authorization.
+The rejection test for a continuation token without a fresh channel
+binding is §15.2 case 20 in -09 and case 21 in -10.
+
+If an address change preserves the connection, §16 still requires a
+profile supporting migration to detect it and complete a fresh decision
+with a new nonce and proof on that channel before reusing an assertion.
+
+[§20](https://datatracker.ietf.org/doc/html/draft-okutomi-session-bound-agent-identity-09#section-20)
+prohibits reusing acceptance evidence for a later request or channel.
+It does not define a model's KV tensor lifecycle. Local -10 adds one
+sentence in §21. Session binding alone cannot guarantee KV erasure at
+session end or authorize reuse on a new channel.
+
+The two KV references in §21 describe separate decisions.
+
+- [Das, tensor memory §10](https://datatracker.ietf.org/doc/html/draft-das-cross-tenant-tensor-memory-00#section-10)
+  ties cleanup evidence to the allocation generation. Its
+  [§11.1 admission table](https://datatracker.ietf.org/doc/html/draft-das-cross-tenant-tensor-memory-00#section-11.1)
+  allows reuse across sessions within a tenant only with compatible
+  context and a session-transfer grant. A matching prefix is insufficient.
+- [Das, inference state transfer §5.2](https://datatracker.ietf.org/doc/html/draft-das-inference-state-transfer-manifest-00#section-5.2)
+  separates compatibility for direct KV import from [§9.1 authorization to
+  inject the state](https://datatracker.ietf.org/doc/html/draft-das-inference-state-transfer-manifest-00#section-9.1)
+  for one operation at the chosen runtime.
+
+ASB's [optional KV profile](SSOT.md#181-optional-session-bound-inference-kv-cache)
+chooses a stricter boundary. KV-02 creates a fresh partition on reconnect.
+KV-03 through KV-05 require fresh authorization, a fixed retention ceiling
+and invalidation and cleanup. CA-05 requires both checks on the same
+target when both profiles apply. Continuing a task conveys neither a KV
+transfer grant nor an execution permit. The single-use CUDA worker has no
+cross-request KV reuse.
+
+The [KV and composite Tamarin theories](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
+check the profiles separately. A confirmed purge depends on a trusted
+backend destruction event. The theories do not establish physical erasure,
+cross-session transfer or the combined enforcement of CA-05.
 
 ## Reproducible evidence
 

@@ -3,7 +3,10 @@
 This directory contains non-normative formal models supporting narrow security
 claims. The repository source of truth remains `docs/SSOT.md`.
 
-The models are deliberately separated by their relationship to the Go tree:
+The [inference comparison](../docs/ietf-draft-alignment.md#inference-and-session-continuity)
+distinguishes the two ASB extensions below from SBAIP-09 and the local
+SBAIP-10 proposal. Their Quint and Tamarin results concern the SSOT
+contracts under the listed assumptions.
 
 - [Composite attestation](MODEL_MAP.md#composite-attestation) is an
   optional Direct-Agent v1 inference gate. Quint checks the target at
@@ -13,7 +16,9 @@ The models are deliberately separated by their relationship to the Go tree:
 - [Session-bound inference KV cache](MODEL_MAP.md#session-bound-inference-kv-cache)
   is an optional backend contract. Quint checks concurrent use, deadlines,
   invalidation and cleanup. Tamarin checks operation binding and authenticated
-  completion. The current Go runtime does not implement the extension.
+  completion. The [managed llama.cpp tests](../pkg/llmruntime/llama_integration_test.go)
+  observe one slot after cleanup. They cannot confirm destruction of
+  every copy as required by the full profile.
 - [Quint](quint/README.md) checks one-shot replay decisions under contention,
   store failures and expiry. The production model adds replica acknowledgements,
   primary loss and a verifier observing key disablement.
