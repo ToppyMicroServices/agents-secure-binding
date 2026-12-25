@@ -1,0 +1,156 @@
+/* Copyright (c) 2026 ToppyMicroServices OÜ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+theory ASB_Composite_Attestation
+begin
+
+builtins: signing, hashing
+functions: ekm/3
+
+/* SSOT 11.3. Independent trust roots, one device per route. The keys
+ * stand for appraised identities, not TLS keys. Signatures abstract
+ * authenticated evidence and path records, not hardware wire formats.
+ * Synthetic public channel labels and records have no secrecy claim. */
+rule CPU:
+  [ Fr(~cpu) ] --> [ !Controller(~cpu), Out(pk(~cpu)) ]
+
+rule GPU:
+  [ Fr(~gpu) ] --> [ !Device(~gpu), Out(pk(~gpu)) ]
+
+rule Connect:
+  [ !Controller(cpu), Fr(~ch), Fr(~leaf) ]
+  -->
+  [ !Endpoint(pk(cpu), ~ch, ~leaf), Out(<~ch, ~leaf>) ]
+
+/* Local policy fixes the intended CPU, GPU and effective model before
+ * seeing the reports. ctx includes the action and authority. The symbolic
+ * binder abstracts the selected v1 construction with a fresh challenge. */
+rule Challenge:
+  let binder = h(<leaf, ekm(ch, 'Attestation', <$ctx, ~n>)>)
+      a = <ch, $ctx, ~n, binder>
+  in
+  [ !Endpoint(c, ch, leaf), !Device(gpu), Fr(~n) ]
+  --[ Expected(a, c, pk(gpu), $model) ]->
+  [ Pending(a, c, pk(gpu), $model), Out(a) ]
+
+/* The measured controller observes the authenticated link peer, context,
+ * loaded model and allocation generation independently of Expected.
+ * Historical snapshots alone do not establish liveness. */
+rule Observe_Path:
+  let t = <pk(cpu), pk(gpu), ~link, ~context, $model, ~epoch>
+  in
+  [ !Controller(cpu), !Device(gpu), Fr(~link), Fr(~context), Fr(~epoch) ]
+  --[ Observed(t) ]->
+  [ !Snapshot(t), Slot('allocated', t) ]
+
+rule CPU_Report:
+  let t = <pk(cpu), peer, link, context, model, epoch>
+      binder = h(<leaf, ekm(ch, 'Attestation', <ctx, n>)>)
+      a = <ch, ctx, n, binder>
+  in
+  [ !Controller(cpu), !Endpoint(pk(cpu), ch, leaf), !Snapshot(t),
+    In(<ch, ctx, n>) ]
+  --[ CpuReport(a, t) ]->
+  [ Out(<link, context, epoch, sign(<'cpu-path', a, t>, cpu)>) ]
+
+/* Any trusted GPU can answer the public challenge. This report alone
+ * says nothing about the CPU's selected peer or inference runtime. */
+rule GPU_Report:
+  [ !Device(gpu), In(a) ]
+  --[ GpuReport(a, pk(gpu)) ]->
+  [ Out(sign(<'gpu-cc', a, pk(gpu)>, gpu)) ]
+
+rule Appraise:
+  let t = <c, g, link, context, model, epoch>
+  in
+  [ Pending(a, c, g, model), In(<link, context, epoch, csig>), In(gsig) ]
+  --[ Eq(verify(csig, <'cpu-path', a, t>, c), true),
+      Eq(verify(gsig, <'gpu-cc', a, g>, g), true),
+      Appraised(a, t) ]->
+  [ Checked(a, t) ]
+
+/* The independent v1 check, confirmed reservation and final refresh
+ * are trusted preconditions. No modification to the replay key. */
+rule Accept_And_Pin:
+  [ Checked(a, t), Slot('allocated', t) ]
+  --[ Authorized(a, t), Used(t) ]->
+  [ Permit(a, t), ReturnTo(a, t), Slot('pinned', t) ]
+
+/* The affine slot is the actual, pinned execution allocation. Its
+ * identity must match the permission and then the queued operation.
+ * Invalidation can consume it at any stage, including after completion. */
+rule Transfer:
+  [ Permit(a, t), Slot('pinned', t) ]
+  --[ Input(a, t), Used(t) ]->
+  [ Queued(a, t), Slot('loaded', t) ]
+
+rule Submit:
+  [ Queued(a, t), Slot('loaded', t) ]
+  --[ Submitted(a, t), Used(t) ]->
+  [ Slot(<'running', a>, t) ]
+
+rule Finish:
+  [ Slot(<'running', a>, t) ]
+  --[ Completed(a, t) ]->
+  [ Slot('done', t), Result(a, t) ]
+
+rule Return:
+  [ ReturnTo(a, t), Result(a, t), Slot('done', t) ]
+  --[ Released(a, t), Used(t) ]->
+  [ ]
+
+rule Invalidate:
+  [ Slot(stage, t) ]
+  --[ Fenced(t) ]->
+  [ ]
+
+restriction equality:
+  "All x y #i. Eq(x,y)@i ==> x = y"
+
+lemma appraisal_has_both_reports:
+  "All a c g l x m e #i.
+    Appraised(a,<c,g,l,x,m,e>)@i ==>
+    (Ex #p #o #u #v.
+      Expected(a,c,g,m)@p & Observed(<c,g,l,x,m,e>)@o &
+      CpuReport(a,<c,g,l,x,m,e>)@u & GpuReport(a,g)@v &
+      #o < #u & #p < #u & #p < #v & #u < #i & #v < #i)"
+
+lemma input_requires_appraisal:
+  "All a t #i. Input(a,t)@i ==>
+    (Ex #j #k. Appraised(a,t)@j & Authorized(a,t)@k & #j < #k & #k < #i)"
+
+lemma submission_matches_input:
+  "All a t #i. Submitted(a,t)@i ==>
+    (Ex #j. Input(a,t)@j & #j < #i)"
+
+lemma release_matches_execution:
+  "All a t #i. Released(a,t)@i ==>
+    (Ex #j #k. Submitted(a,t)@j & Completed(a,t)@k & #j < #k & #k < #i)"
+
+lemma one_submission_per_attempt:
+  "All a t u #i #j. Submitted(a,t)@i & Submitted(a,u)@j ==> #i = #j"
+
+lemma no_use_after_fence:
+  "All t #i #j. Fenced(t)@i & Used(t)@j ==> not (#i < #j)"
+
+lemma honest_inference: exists-trace
+  "Ex a t #i. Released(a,t)@i"
+
+lemma fresh_session_after_reset: exists-trace
+  "Ex c g m ch ch2 ctx n n2 b b2 l l2 x x2 e e2 #i #j #k #p.
+    Submitted(<ch,ctx,n,b>,<c,g,l,x,m,e>)@i & Fenced(<c,g,l,x,m,e>)@j &
+    Expected(<ch2,ctx,n2,b2>,c,g,m)@k & Released(<ch2,ctx,n2,b2>,<c,g,l2,x2,m,e2>)@p &
+    #i < #j & #j < #k & #k < #p & not (ch = ch2) & not (n = n2) & not (e = e2)"
+
+lemma fence_after_completion: exists-trace
+  "Ex a t #i #j. Completed(a,t)@i & Fenced(t)@j & #i < #j &
+    not (Ex #k. Released(a,t)@k)"
+
+/* Non-vacuity control. Both reports exist on the same request, but
+ * the CPU observes another real GPU. No weak rule can issue permits. */
+lemma same_challenge_different_peer: exists-trace
+  "Ex a c g peer l x m e #i #j #k.
+    Expected(a,c,g,m)@i & CpuReport(a,<c,peer,l,x,m,e>)@j & GpuReport(a,g)@k &
+    #i < #j & #i < #k & not (peer = g)"
+
+end

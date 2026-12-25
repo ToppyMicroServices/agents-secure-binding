@@ -5,6 +5,11 @@ claims. The repository source of truth remains `docs/SSOT.md`.
 
 The models are deliberately separated by their relationship to the Go tree:
 
+- [Composite attestation](MODEL_MAP.md#composite-attestation) is an
+  optional Direct-Agent v1 inference gate. Quint checks the target at
+  input, submission and output. Tamarin checks both evidence origins,
+  the authenticated channel peer and the pinned invocation. These are
+  contracts for a deployment with trusted runtime enforcement.
 - [Session-bound inference KV cache](MODEL_MAP.md#session-bound-inference-kv-cache)
   is an optional backend contract. Quint checks concurrent use, deadlines,
   invalidation and cleanup. Tamarin checks operation binding and authenticated
