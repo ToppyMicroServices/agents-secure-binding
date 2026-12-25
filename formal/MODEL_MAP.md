@@ -136,6 +136,23 @@ wire and replay contracts. [The external endpoint test](../pkg/llmruntime/openai
 checks that the public constructor still refuses external model endpoints.
 Neither test qualifies a cache. See [backend limits](../docs/llm-model-bundles.md#inference-cache-boundaries).
 
+## Conditional KV handoff
+
+[SSOT §18.2](../docs/SSOT.md#182-optional-kv-handoff-on-reconnect) defines
+a separate opt-in policy for reconnects. [KVHandoff](quint/README.md#conditional-kv-handoff)
+starts with an immutable, published allocation. It abstracts the §18.1
+copy inventory and Section 12 verification. There is no model composition
+proof or backend implementation of this contract.
+
+| Requirement | Checked in Quint | Still needed from a backend |
+| --- | --- | --- |
+| KH-01 | `strictIsolation` and `strictTest` keep a strict entry out of hold and transfer. | Inspect the policy selected before fill. Verify no upgrade and no dispatch to an unsupported worker. |
+| KH-02 | `soleOwner`, `validAccess` and `drainTest` cover hold, worker drain and late output. | Interrupt the channel during fill and after publication. Observe the actual input, read, write and output paths on each worker. |
+| KH-03 | `oneMove` and `scopeTest` check a fresh decision and matching claim. | Independently compare live channels, grant, attestation, model approval and actual prefix. Check separate replay reservations for handoff and inference. |
+| KH-04 | `oneMove`, `soleOwner`, `validAccess` and `raceTest` cover exclusivity, conflicting claims and duplicates. | Race two reconnects, lose a commit reply and restart. Inspect durable ownership, permit consumption and the actual allocation used. |
+| KH-05 | `boundedRetention` and the deadline runs check non-extension, a shorter cap and exact cutoffs. | Test clock uncertainty, a stalled claim and a queued result at expiry. Confirm no work escapes the cutoff. |
+| KH-06 | `stopWins` and `exactCleanup` cover purge on both sides of commit and stale confirmation. | Purge by old and new identities. Inspect the durable inventory and authenticated evidence for every tier after interruption and recovery. |
+
 ## Durable gate target
 
 `tla/DurableGate.tla` has no current implementation mapping in this repository.
