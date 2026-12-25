@@ -62,3 +62,8 @@ check_theory session_kv.spthy \
      reuse_access_has_exact_fill reuse_release_has_exact_admission no_access_or_release_after_fence purge_closes_session \
      confirmation_has_exact_destruction completion_is_one_shot" \
     "fill_and_distinct_reuse authorized_purge_completes purge_fences_unpublished_fill fresh_channels_and_generations"
+
+check_theory composite_attestation.spthy \
+    "appraisal_has_both_reports input_requires_appraisal submission_matches_input release_matches_execution \
+     one_submission_per_attempt no_use_after_fence" \
+    "honest_inference fresh_session_after_reset fence_after_completion same_challenge_different_peer"

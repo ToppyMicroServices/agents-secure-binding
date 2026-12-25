@@ -227,3 +227,54 @@ reachability witnesses with Tamarin 1.12.0 and Maude 3.5.1.
 
 The theory SHA-256 is
 `e1f83ba1ec6adcee1b4915bfbce17df0c5f296c33a65b9b6319f8061cb681eab`.
+
+## Composite attestation
+
+[composite_attestation.spthy](composite_attestation.spthy) checks the
+[optional inference gate](../../docs/SSOT.md#113-optional-composite-attestation-profile)
+with independently provisioned CPU and GPU identities. A fresh challenge
+fixes the expected endpoint, GPU and model. An opaque context groups the
+action and authority inputs. The binder models dependence on the accepted
+channel, endpoint key, context and nonce. It specifies no exporter bytes.
+All network terms are synthetic and may be delivered out of order or
+replayed.
+
+The controller reconstructs the binding from its own endpoint and
+authenticates the observed device, link, execution context, model and
+generation. Any trusted GPU can answer the challenge. The verifier checks
+both role-specific signatures against the same attempt, matching the GPU
+key to the controller's peer and local policy. A linear allocation must
+still exist when the permit is issued. Submission joins the queued request
+with the loaded allocation. A result can return only to the original
+request on the matching allocation. Invalidation can remove that allocation
+even after computation completes.
+
+Tamarin 1.12.0 and Maude 3.5.1 verified six universal lemmas and four
+existence witnesses with the repository runner.
+
+| Obligation | Verified steps |
+| --- | ---: |
+| `appraisal_has_both_reports` | 7 |
+| `input_requires_appraisal` | 3 |
+| `submission_matches_input` | 3 |
+| `release_matches_execution` | 4 |
+| `one_submission_per_attempt` | 10 |
+| `no_use_after_fence` | 48 |
+| `honest_inference` | 16 |
+| `fresh_session_after_reset` | 32 |
+| `fence_after_completion` | 15 |
+| `same_challenge_different_peer` | 11 |
+
+The last witness shows why a shared challenge alone cannot establish
+the actual peer. In separate control copies, accepting a CPU record for
+an independently chosen peer falsified `appraisal_has_both_reports`.
+Removing target equality between the queued request and loaded slot
+falsified `submission_matches_input`.
+
+The symbolic result covers unbounded attempts, each with one GPU,
+one allocation and one output. It assumes honest endpoint and device
+observations, role-separated uncompromised keys, a trusted v1 acceptance
+gate, unique generations and atomic control of the real execution path.
+Signatures abstract authenticated records. No hardware report format,
+SPDM exchange, time or reset detection, guest integrity, physical locality,
+model execution correctness or availability is proved.

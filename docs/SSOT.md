@@ -1,6 +1,6 @@
 # Session-Bound Agent Identity Profile
 
-Draft v0.5-review5
+Draft v0.5-review6
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -705,6 +705,97 @@ values. A verifier MUST NOT try another construction after a mismatch.
 The [v1 vectors](../interop/direct-v1/README.md) cover both encodings. The
 historical `hwtls-l2-context-v1` fixture exercises legacy hash comparisons
 only. It is not a reference encoding or a selectable fallback.
+
+### 11.3 Optional Composite Attestation Profile
+
+**CA-01. Selection.** A Direct-Agent deployment MAY require
+`asb.composite-attestation.v1` by local policy before authentication. It
+is off by default. It adds an inference gate to required-mode, attested
+v1. Both v1 constructions, token and evidence formats, exporter inputs,
+replay domains and retention remain unchanged. The peer MUST NOT select
+or weaken this policy. If selected, missing support or an inconclusive
+check MUST block protected use. The controller MUST NOT fall back to
+software-only acceptance, CPU-only inference or another provider.
+
+**CA-02. One authentication attempt.** The verifier MUST bind both
+appraisals and the execution path to one immutable request record. It
+MUST include the selected construction, live TLS endpoint and channel,
+Section 11 binding and request digests, fresh verifier challenge, exact
+grant digest, audience, Agent, tenant, task, authorized action and
+effective policy revision. Use the accepted Section 11 or 11.2 inputs,
+including the attestation binder. Construct the expected record locally.
+Each attester MUST authenticate a fresh challenge that verifiably refers
+to that record under Section 11.1. The verifier MUST distinguish the CPU
+and GPU roles and use unambiguous, domain-separated references. The raw
+exporter secret MUST NOT be forwarded. A restart, resumption, reconnect
+or retry requires a new attempt.
+
+**CA-03. Platform and path.** The verifier MUST independently validate
+both evidence chains or their trusted signed appraisals, including origin,
+freshness, endorsements, revocation, collateral, TCB and measurement
+policy. It MUST establish all of the following.
+
+- The approved CPU TEE protects the mTLS endpoint, private key operations
+  and measured execution controller. The controller MUST derive the binding
+  from its own live connection. Quoting caller-supplied bytes is insufficient.
+  The trusted guest includes the OS, driver, scheduler, loader and inference
+  runtime with access to the workload.
+- Each participating NVIDIA GPU is in production confidential computing
+  mode (CC-On) with debug and development modes excluded. The controller
+  MUST authenticate the device on the active protected CPU-to-GPU channel
+  and match that peer to the appraised device using authenticated key or
+  device identity. It MUST provide authenticated evidence of this association
+  to the verifier. Two valid reports containing the same nonce do not
+  establish the association. For example, a trusted driver might bind
+  the attested device key to the peer it authenticated using SPDM.
+- The observed target MUST satisfy independent local policy. The controller
+  MUST bind the exact devices, protected channels and their generations,
+  serving backend, live execution contexts, runtime and effective model
+  state (including adapters and configuration) to the request. The verifier
+  MUST check every participating device and transfer path, including any
+  inter-GPU fabric, for confidentiality, integrity and replay protection.
+  A device ordinal, reported UUID, model filename or ready flag alone
+  is insufficient.
+
+**CA-04. Decision.** The verifier MUST authenticate the complete association
+of request, CPU and GPU appraisals and observed target. A signed result MAY
+refer to a unique immutable authenticated record, which the relying party
+MUST resolve and check in full. A v1 binder, policy name or measurement
+alone cannot convey the association. After Section 12 succeeds, including
+confirmed replay reservation and applicable refresh, the controller MUST
+recheck the live association and issue at most one local execution permit
+for that attempt. A failure or cancellation MUST NOT release or shorten
+the replay reservation.
+
+**CA-05. Use.** Before releasing protected inference inputs or keys, at
+actual submission and before releasing each output, the controller MUST
+check the current request and independently observe the live path and
+execution context. Each check and use MUST serialize with invalidation
+and match the permitted target exactly. The controller MUST consume the
+permit once, pin the target throughout the operation (including queued
+and batched work) and return only authenticated output of that invocation
+to its authorized requester on the original channel. A scheduler decision
+alone is insufficient. When Section 18.1 is also selected, the controller
+MUST bind cache use to this same target and enforce both gates.
+
+**CA-06. Lifetime.** Use MUST stop at or before the earliest expiry of
+the assertion, either appraisal, collateral, channel, target allocation
+or local policy. Uncertain time, loss of path assurance, session end,
+observed revocation, reset, reassignment, restart or change of any bound
+state MUST fence affected work immediately. The controller MUST prevent
+further transfers and late output, cancel or drain in-flight work and
+retire affected permissions and key access before reuse. It MUST NOT
+reopen a fenced generation, even if the same device and model return.
+Recovery requires fresh validation and a new generation. Keep device
+identifiers, evidence and channel bindings out of routine diagnostics
+and routing hints (Sections 19 and 23).
+
+This contract assumes honest measured guest enforcement, authentic device
+and channel observations and an effective fence at each use. It makes no
+claim of physical proximity, correct computation or protection from a
+compromised controller. GPU attestation alone does not measure a model
+or prove execution. The repository models this contract and supplies no
+NVIDIA verifier or qualified GPU execution path.
 
 ## 12. Verification model
 
@@ -1550,6 +1641,11 @@ A deployment claiming Section 18.1 MUST additionally demonstrate KV-01
 through KV-06 for every selected backend, including concurrent invalidation,
 recovery and evidence of destruction. Core v1 conformance alone makes no
 claim about inference state.
+
+A deployment claiming Section 11.3 MUST additionally demonstrate CA-01
+through CA-06 with independent observations of the protected channel
+peer, actual execution target and output destination, including changes
+between appraisal and use. Core v1 conformance alone makes no GPU claim.
 
 ## Appendix A. Identity Grant JWT claim map
 

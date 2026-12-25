@@ -13,8 +13,9 @@ Use Quint 0.35.0 and Java 21 on `PATH`. From the repository root run
 formal/quint/run.sh
 ```
 
-The runner uses the TypeScript evaluator for six V2, thirteen production
-and thirteen session KV examples, then TLC for each finite graph.
+The runner uses the TypeScript evaluator for six V2, thirteen production,
+sixteen session KV and thirteen composite attestation examples, then TLC
+for each finite graph.
 Quint starts the Apalache 0.62.4
 compiler on port 8822. Run one checker at a time on an isolated worker.
 Quint downloads the distribution on first use unless already present.
@@ -160,3 +161,43 @@ Cleanup may remain pending indefinitely. The models do not establish
 progress, escalation timing, arbitrary replication topologies, physical
 erasure or confidentiality. See the [requirement map](../MODEL_MAP.md#session-bound-inference-kv-cache)
 for the checks a backend still needs.
+
+## Composite attestation
+
+[CompositeAttestation.qnt](CompositeAttestation.qnt) models
+[SSOT §11.3](../../docs/SSOT.md#113-optional-composite-attestation-profile)
+for two requests on one channel sharing a protected GPU. Each has a distinct
+task, nonce, execution context and earliest deadline (1 or 2). The clock
+runs from 0 to 2. Independent local assignments fix the target. The model
+varies the reported CPU and GPU bindings and separately samples the worker,
+path, context, model, generation and recipient at input, submission and
+output. Each change is a single alternative to the expected value, with
+an additional matched but unauthorized GPU pair at appraisal.
+
+| Invariant | Observed property |
+| --- | --- |
+| `bothAppraised` | No permit without support, acceptance, both current appraisals and the matching protected peer. |
+| `exactTarget` | No actual transfer, submission or release on a different request, target or recipient. |
+| `ordered`, `oneShot` | Each effect follows its predecessor. Duplicate messages cannot repeat an effect. |
+| `noLateUse` | Neither issuance nor use at or after the request cutoff or shared fence. |
+
+Quint 0.35.0 with TLC via Apalache 0.62.4 checked **486 distinct states**
+from one initial state (depth 12, empty queue, no step cap). All five
+invariants and thirteen named runs passed. Two searches through `step`
+reach both successful releases and, separately, request 1 still running
+at its cutoff while request 2 has released. The named `cutoffTest` also
+attempts the late release and checks that only the other request can
+continue.
+
+In isolated controls, removing the report-to-peer check failed
+`sameChallengeTest`. Skipping the target comparison at submission failed
+`queuedDiversionTest`, `newGenerationTest` and `changedModelTest`.
+Dropping the recipient check failed `wrongRecipientTest`. Allowing use
+at equality failed `cutoffTest`.
+
+The model assumes trustworthy observations, atomic check and use, a
+single output per invocation and an effective irreversible fence. A
+restart retires both permissions. A new attempt in a new session is
+covered separately in [Tamarin](../tamarin/README.md#composite-attestation).
+The finite search does not establish progress, detection latency, key
+retirement or physical GPU isolation.

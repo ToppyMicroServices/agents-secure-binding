@@ -61,3 +61,16 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'status == "pending" and not(verified) and atPurge == Set()'
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'status == "confirmed" and verified and atPurge == Set()'
+
+spec="$dir/CompositeAttestation.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants bothAppraised exactTarget noLateUse oneShot ordered
+
+# Reach two successful releases, then independently reach the first
+# deadline with one request still in flight and the other released.
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'seen.released == Set(1, 2)'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'now == 1 and phase.get(1) == "running" and seen.submitted == Set(1, 2) and seen.released == Set(2)'

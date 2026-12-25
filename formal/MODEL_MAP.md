@@ -93,6 +93,28 @@ examine the stronger store and propagation assumptions separately. The
 [operation model](tla/ExternalEffect.md) begins with one admitted operation.
 These models do not extend the claims of the direct acceptance proofs.
 
+## Composite attestation
+
+[SSOT §11.3](../docs/SSOT.md#113-optional-composite-attestation-profile)
+adds an opt-in inference gate. The [v1 compatibility tests](#v1-byte-and-replay-boundaries)
+cover the underlying encodings. The existing production
+[attestation result](../pkg/production/attestation.go) checks a signed
+appraisal against the binder and local policy. It does not establish
+the GPU path. Neither model represents a deployed NVIDIA verifier.
+
+| Requirement | [Quint](quint/README.md#composite-attestation) and [Tamarin](tamarin/README.md#composite-attestation) | Independent deployment evidence still required |
+| --- | --- | --- |
+| CA-01 | `noFallbackTest` covers unavailable support and missing acceptance. Selection is local and assumed. | Check v1 with the option off. When required, observe zero protected transfers on unsupported backends and no provider retry. |
+| CA-02 | `bothAppraised` and `appraisal_has_both_reports` require matching requests and independent origins. | Compare the accepted endpoint and both signed challenges to verifier records. Change connection, action or attempt independently. |
+| CA-03 | `same_challenge_different_peer` reaches two authentic reports on one challenge with a different link peer. `sameChallengeTest` and `unapprovedPairTest` require denial. | Verify production CC mode, collateral, channel and device keys. Independently observe the physical transfers, including all participating GPUs and interconnects. |
+| CA-04 | `input_requires_appraisal`, `ordered` and `oneShot` check the permit boundary. Section 12 success is abstract. | Compare replay confirmation and final trust checks with actual key and input transfers. Verify failed admission preserves the reservation. |
+| CA-05 | `exactTarget`, `submission_matches_input` and `release_matches_execution` cover the job, live allocation and output. | Observe the executing device, CUDA context, effective model and receiving stream independently of scheduler metadata. Change one after admission. |
+| CA-06 | `noLateUse` and `no_use_after_fence` exclude late effects. `fresh_session_after_reset` witnesses new authorization. | Race expiry, revocation, reset, restart and reassignment with queued work and output. Observe old key retirement, worker drain and suppression of late results. |
+
+A control-plane report alone cannot establish the effect. No model here
+checks a real driver, conditional key service, cache composition, batched
+or streaming execution, multi-GPU fabric or diagnostic disclosure.
+
 ## Session-bound inference KV cache
 
 [SSOT §18.1](../docs/SSOT.md#181-optional-session-bound-inference-kv-cache)
