@@ -20,7 +20,8 @@ metrics, traces and exports. This test changes no protocol or runtime policy.
 
 ### Cocos applicability
 
-[Agent](../agent/service.go) reports worker completion or failure. Its
+[Agent](../agent/service.go#L1094-L1175) reports computation lifecycle.
+Failure can also arise during preparation, the RPC or result packaging. Its
 [ordinary request logs](../agent/api/logging.go) and
 [runner failure log](../agent/runner/service/service.go) can depend on worker
 state even when error text is fixed. A computation ID can link records.
@@ -74,3 +75,24 @@ fixture measures delivery of four synthetic bytes, not a provider mutation.
   unknown or duplicate fields, an outcome-dependent extra event and an
   invalid timestamp. No claim about timing, prolonged drain, deployments,
   journald metadata, metrics, traces, forwarding or other sinks.
+
+## Offline replay
+
+On Linux with Go 1.26.12, a populated module cache, a race-enabled build
+environment, `/bin/sh` and file-scoped GNU `sync`, run from the repository
+root. Keep the anchored selection. The tag exposes the local proof helpers.
+
+```sh
+export GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=readonly
+go test -race -count=1 -v ./internal/s3product -run '^TestO09CaptureControls$'
+go test -race -count=1 -tags awsiam_live -v ./internal/s3product -run '^TestO09AuthorizedServeDiagnostics$'
+```
+
+The second command must run all three states. It observes the real encoder
+via the writer supplied to `serveConfigured`. The synthetic child appends
+separate dispatch, decision and delivery files in a private temporary
+directory. Its private reply goes to the test adapter. No provider or
+installed unit participates. The [separate binary control](o08-o09-application-evidence.md#reproduce-offline-on-linux)
+checks process stdout and stderr with a dummy credential failure and copied
+terminal records. Those copies cannot demonstrate recovery of a lost
+acknowledgement.
