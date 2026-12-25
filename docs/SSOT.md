@@ -1,6 +1,6 @@
 # Session-Bound Agent Identity Profile
 
-Draft v0.5-review6
+Draft v0.5-review7
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -1313,6 +1313,101 @@ credentials, binding material, partition identifiers or stable prefix
 digests. The application MUST NOT expose other partitions' cache status
 to callers.
 
+### 18.2 Optional KV handoff on reconnect
+
+A long-running task may outlive its TLS channel. A deployment can avoid
+recomputing an immutable prefix once after a transport interruption by
+accepting a short period of inaccessible retention. The controller moves
+exclusive use of the same allocation to a fresh generation on the same
+backend. There is no transfer of the old proof or permission to export
+tensors.
+
+**KH-01. Selection.** Before the original fill, trusted local policy MAY
+select `asb.session-kv-handoff.v1` for a particular logical application
+session. It is off by default and mutually exclusive with
+`asb.session-kv.v1` for that entry. Strict entries MUST NOT be upgraded.
+KV-01 through KV-06 apply with exactly two exceptions for this profile.
+KH-02 permits deferred destruction on the first eligible transport loss
+only. KH-04 permits one atomic change of partition and generation while
+the allocation is inaccessible. All channels still have distinct local
+identifiers. No Direct-Agent wire, exporter, replay or Section 12 rule
+changes. Every participant MUST support exclusive fencing, atomic
+reassignment and durable cleanup tracking before dispatch.
+
+**KH-02. Interruption.** The verifier MUST establish a non-recycled
+logical session identity, its expiry and a finite reconnect
+interval before the fill. The controller MUST distinguish a lost channel from
+logout, explicit close, revocation and loss of trusted state. If the
+distinction is uncertain, it MUST fence and start destruction. On
+observing transport loss it MUST immediately and permanently fence the
+old generation, suppress late output and writes, and cancel or drain
+workers. Only an already published immutable prefix with complete,
+verified inventory and a still-live logical session MAY enter a hold.
+No reads, extensions, hits or output are allowed in the hold. The
+controller MUST keep all copies isolated and tracked. In-flight fills,
+loss of a prepared or committed destination and any other KV-05
+event require cleanup. Repeated notices of the same loss are idempotent.
+
+**KH-03. Eligibility.** A trusted local controller MUST authorize one
+specific successor. Its single-use permit MUST bind the logical session,
+source channel, partition and generation, fresh destination channel and
+generation, exact prefix and inputs, authorized scope, decision identifier and absolute
+expiry. The destination MUST pass a fresh Section 12 decision on that
+channel for this exact handoff, including confirmed replay protection.
+The controller MUST independently compare every KV-02 input except
+the replaced channel identifier and generation. This includes the exact
+grant, Agent and key, tenant, task, delegation, policy and model approval
+generation. Required evidence MUST be valid for the new channel and
+establish the same approved execution context. When Section 11.3 applies,
+both gates MUST cover the same approved target. The controller MUST
+retire old execution permits and key access and validate the new channel
+and invocation under CA-01 through CA-06. A handle, session label,
+TLS resumption or past acceptance alone MUST NOT authorize the move.
+Changing Agent, task, logical session or backend requires a separate
+authorized fill. Remote bearer permits and copying between hosts are
+outside this profile.
+
+**KH-04. Commit.** Preparing a permit gives no access. After all source
+workers have drained, the controller MUST recheck KH-03, live authority,
+time, inventory and destination at the commit point. It MUST atomically
+consume the permit, record the outcome and replace exclusive ownership
+of all copies with a new generation. The old generation stays fenced.
+The durable inventory MUST preserve the cleanup obligation and link
+both channels to the same logical session and allocation. The operation
+MUST serialize with competing claims, copy registration, use and
+invalidation. At most one successor may commit per original allocation.
+A duplicate or lost reply can only lead to an authorized status lookup
+or a fresh attempt while still eligible. A retry MUST NOT repeat a
+commit, retarget a permit or confer a read. Ambiguous ownership MUST
+close access and trigger reconciliation and cleanup. Each subsequent
+inference MUST pass a separate fresh KV-03 decision on the new channel.
+
+**KH-05. Deadlines.** Let D be the original KV-04 absolute deadline,
+further limited by logical session expiry. The controller MUST close
+the claim window at the earlier of D and the first observed loss time
+plus the configured interval. A prepared claim also expires at its
+permit or destination decision expiry, whichever comes first. At any
+such cutoff before commit, the controller MUST start destruction.
+After commit the use deadline MUST be no later than the minimum of D,
+permit expiry, destination decision expiry and all tighter applicable
+limits. The reconnect interval bounds the wait for commit only.
+Equality means expired. Retries, hits, reconnections and clock uncertainty
+MUST NOT extend any deadline. KV-04 applies at access and output release.
+
+**KH-06. Terminal events.** A purge MUST resolve through the logical
+session or the source channel throughout the handoff, and additionally
+through the destination once committed. Logical session end, an
+authorized purge and other KV-05 terminal events MUST immediately fence
+the entire affected lineage, cancel prepared permits, suppress late results and
+initiate destruction across every storage tier. This applies before,
+during and after commit, including recovery after restart. No transition
+may reopen a fenced generation. If purge wins the race, commit MUST
+fail. If commit wins, purge MUST cover the successor. KV-05 confirmation
+requires evidence for the actual cleanup operation and current generation
+of every outstanding copy. Old receipts, ownership changes, timeouts and
+handle deletion MUST NOT count as destruction. Pending cleanup retains
+the allocation and its aliases until confirmed. KV-06 limits disclosure.
+
 ## 19. Privacy and correlation controls
 
 Identity-binding data can become a correlation surface. Tenant IDs, deployment
@@ -1475,10 +1570,10 @@ computation state, and authorization decisions.
 
 ## 25. Implementation status
 
-Section 18.1 is a target for application and backend implementations.
+Sections 18.1 and 18.2 are targets for application and backend implementations.
 The [formal models](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
 check selected properties. The Go verifier and model launchers do not
-implement this extension or certify any provider's cache lifecycle.
+implement either extension or certify any provider's cache lifecycle.
 
 The reusable validator lives in `pkg/atls/identitypolicy`. It implements the
 expected-versus-observed comparison model and session-bound assertion validation
@@ -1641,6 +1736,10 @@ A deployment claiming Section 18.1 MUST additionally demonstrate KV-01
 through KV-06 for every selected backend, including concurrent invalidation,
 recovery and evidence of destruction. Core v1 conformance alone makes no
 claim about inference state.
+
+A deployment claiming Section 18.2 MUST demonstrate KH-01 through KH-06
+and the inherited KV requirements, including the two race orders,
+single ownership, deadline enforcement and cleanup through prior identities.
 
 A deployment claiming Section 11.3 MUST additionally demonstrate CA-01
 through CA-06 with independent observations of the protected channel

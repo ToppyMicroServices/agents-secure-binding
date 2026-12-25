@@ -14,6 +14,9 @@ The models are deliberately separated by their relationship to the Go tree:
   is an optional backend contract. Quint checks concurrent use, deadlines,
   invalidation and cleanup. Tamarin checks operation binding and authenticated
   completion. The current Go runtime does not implement the extension.
+- [Conditional KV handoff](MODEL_MAP.md#conditional-kv-handoff) checks
+  one optional reconnect on the same backend. Quint covers exclusive
+  ownership, expiry and purge across the old and new channel identities.
 - [Quint](quint/README.md) checks one-shot replay decisions under contention,
   store failures and expiry. The production model adds replica acknowledgements,
   primary loss and a verifier observing key disablement.

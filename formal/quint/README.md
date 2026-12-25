@@ -14,8 +14,8 @@ formal/quint/run.sh
 ```
 
 The runner uses the TypeScript evaluator for six V2, thirteen production,
-sixteen session KV and thirteen composite attestation examples, then TLC
-for each finite graph.
+sixteen session KV, eighteen conditional handoff and thirteen composite
+attestation examples, then TLC for each finite graph.
 Quint starts the Apalache 0.62.4
 compiler on port 8822. Run one checker at a time on an isolated worker.
 Quint downloads the distribution on first use unless already present.
@@ -161,6 +161,46 @@ Cleanup may remain pending indefinitely. The models do not establish
 progress, escalation timing, arbitrary replication topologies, physical
 erasure or confidentiality. See the [requirement map](../MODEL_MAP.md#session-bound-inference-kv-cache)
 for the checks a backend still needs.
+
+## Conditional KV handoff
+
+[KVHandoff.qnt](KVHandoff.qnt) checks the optional reconnect policy in
+[SSOT §18.2](../../docs/SSOT.md#182-optional-kv-handoff-on-reconnect).
+It leaves the strict SessionKV and SessionPurge models intact. The two
+initial states select strict or opt-in behavior for an already published
+allocation. Source channel 1 can have one read in flight at interruption.
+Channels 2 and 3 contend for one successor generation. Only the winner
+can consume a separate inference decision. The claim set changes one
+binding at a time, including a changed model approval with the same prefix.
+
+Time ranges from 0 to 4. The original deadline is 4, the wait lasts at
+most two ticks, and the two destination caps are 5 and 3. A commit at
+time 0 may allow a read at 3 on channel 2. Channel 3 must stop at 3.
+A claim still pending at the window boundary cannot commit.
+
+Quint 0.35.0 with the TypeScript evaluator ran **18 named tests**.
+TLC via Apalache 0.62.4 checked **5,347 distinct states** to depth 14
+with an empty queue and no step bound. All seven safety invariants
+passed. Three separate searches through `step` reached a successful
+release and confirmed destruction, a purge while the source drains
+with a successor prepared, and a purge during a successor read.
+See the [requirement map](../MODEL_MAP.md#conditional-kv-handoff).
+The model SHA-256 is
+`8064571f537d8f08818b50fe3f65b766cb96ed54b4aff83d53fa433607050a2c`.
+
+For a separate sensitivity check, run
+`sh formal/quint/check-handoff-controls.sh` from the repository root.
+All ten isolated model changes triggered their expected failed assertion.
+The script leaves the tracked model untouched.
+
+These checks assume trusted time, accurate interruption and revocation
+signals, an honest local controller, authenticated inputs and atomic
+durable ownership changes. A fresh decision includes proof, policy and
+confirmed replay checks. A matching receipt summarizes all copies.
+The graph models one worker at a time, one inference per channel and
+one handoff. It checks neither cryptographic messages nor network
+delivery, storage recovery, physical erasure, performance or eventual
+progress. An inaccessible allocation can remain pending indefinitely.
 
 ## Composite attestation
 
