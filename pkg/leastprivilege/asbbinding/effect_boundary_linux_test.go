@@ -175,17 +175,18 @@ func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, prev
 }
 
 func TestO08AdmissionAtEffectBoundary(t *testing.T) {
+	const lostRefusal = "lost_refusal"
 	var image []byte
 	var originalFixture *fixture
 	var pairedRequest, pairedEvidence string
-	for _, scenario := range []string{"revoked", "changed_policy", "success", "lost_reply", "lost_commit", "lost_refusal"} {
+	for _, scenario := range []string{"revoked", "changed_policy", "success", "lost_reply", "lost_commit", lostRefusal} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
-			paired := scenario == "lost_commit" || scenario == "lost_refusal"
+			paired := scenario == "lost_commit" || scenario == lostRefusal
 			sink := &incrementSink{
 				path: filepath.Join(dir, "downstream"), paired: paired,
-				loseReply: paired || scenario == "lost_reply", refuse: scenario == "lost_refusal",
+				loseReply: paired || scenario == "lost_reply", refuse: scenario == lostRefusal,
 			}
 			for _, name := range []string{sink.path, sink.path + ".refused"} {
 				if err := os.WriteFile(name, nil, 0o600); err != nil {
@@ -379,7 +380,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			want, evidence := lp.ExecutionSucceeded, testDigest(line)
 			// Check the outcome required by the scenario independently
 			// of the executor's configured decision.
-			if scenario == "lost_refusal" {
+			if scenario == lostRefusal {
 				want, evidence = lp.ExecutionFailed, testDigest("refused "+line)
 			}
 			if err != nil || entry != *receipt || entry.State != want || entry.EvidenceDigest != evidence ||
