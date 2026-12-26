@@ -193,9 +193,24 @@ func TestO09CaptureControls(t *testing.T) {
 	if !o09EventsMatch([]byte(good), "shutdown/draining") {
 		t.Fatal("missing capture control")
 	}
-	for _, raw := range []string{"", good + good, start + `,"code":"draining"}` + "\n", start + `,"extra":"private"}` + "\n", start + `,"correlation":"opaque"}` + "\n", `{"time":"invalid","stage":"shutdown","code":"draining"}` + "\n"} {
-		if o09EventsMatch([]byte(raw), "shutdown/draining") {
-			t.Fatal("invalid capture passed")
-		}
+	// A valid extra event only on one outcome must fail even with fixed text.
+	extra := `{"time":"2026-01-01T00:00:00Z","stage":"transport","code":"server_error"}` + "\n"
+	if !o09EventsMatch([]byte(extra), "transport/server_error") {
+		t.Fatal("invalid extra-event fixture")
+	}
+	for name, raw := range map[string]string{
+		"missing":          "",
+		"duplicate-event":  good + good,
+		"duplicate-field":  start + `,"code":"draining"}` + "\n",
+		"unknown-field":    start + `,"extra":"private"}` + "\n",
+		"correlator":       start + `,"correlation":"opaque"}` + "\n",
+		"invalid-time":     `{"time":"invalid","stage":"shutdown","code":"draining"}` + "\n",
+		"extra-on-refusal": good + extra,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if o09EventsMatch([]byte(raw), "shutdown/draining") {
+				t.Fatal("invalid capture passed")
+			}
+		})
 	}
 }
