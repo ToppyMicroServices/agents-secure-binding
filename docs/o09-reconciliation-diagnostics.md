@@ -82,3 +82,34 @@ The [unpublished working -10](../drafts/draft-okutomi-session-bound-agent-identi
 also identifies the enforcing component, preserves attribution on readback
 and distinguishes duplicate suppression from progress. Neither text carries
 the proposal's O09 identifier or its explicit derivative-telemetry clause.
+
+## Additional criteria from pre-implementation peer review
+
+This addendum precedes implementation and execution of the extra paired
+outcomes. The original four scenarios, including the two-query lost reply,
+remain mandatory. The initial baseline and #111 comparison used their
+unmodified checkouts.
+
+- **O08-P paired decisions.** Also run two lost acknowledgements against
+  copies of the same closed empty SQLite image, same operation, original
+  mandate, keys and request digest. Hold the diagnostic schedule fixed.
+  Require one dispatch each. The independent authority must record exactly
+  one synced increment or one explicit synced refusal with zero increments.
+  Absence alone can never establish refusal. Require the original digest
+  after restart. Recovery must read the recorded decision independently of
+  the chosen test case. Require distinct evidence digests and agreement
+  among the file, SQLite and authorized HTTP receipt.
+- **O08-Q lookup controls.** For each additional case require denial of the
+  wrong mandate/digest, wrong-purpose proof, caller outcome and reuse of
+  a consumed challenge, without additional lookup. Require four authorized
+  queries in sequence. Unavailable, empty and conflicting observations
+  must leave UNKNOWN with no digest and no repeat dispatch. Only a new
+  recovery proof and an unambiguous lookup may return SUCCEEDED or FAILED.
+  Subsequent authorized calls must add neither a dispatch nor a query.
+- **O09-D and O09-P** also apply to both new cases. Validate every transport
+  log byte, including both observed peer addresses. This sink has no time
+  field. Ports vary and are checked against the socket, so there is no claim
+  of raw equality across different connections. Check refusal of extra
+  fields and derived labels. The logger is synchronous and both HTTP
+  servers must close before checking. S3's separate queued writer and its
+  one-second Close bound are absent from this path and stay unverified.
