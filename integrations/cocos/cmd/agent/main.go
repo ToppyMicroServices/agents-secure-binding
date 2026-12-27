@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/integrations/cocos/evidencesource"
 	agentlogger "github.com/ToppyMicroServices/agents-secure-binding/integrations/cocos/internal/logger"
@@ -23,7 +24,6 @@ import (
 	cvmsapi "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms/api/grpc"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms/server"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/events"
-	logpb "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/atls"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/attestation"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/clients"
@@ -34,7 +34,6 @@ import (
 	runnerclient "github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/clients/grpc/runner"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/ingress"
 	"github.com/caarlos0/env/v11"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
@@ -53,9 +52,6 @@ type config struct {
 }
 
 func main() {
-	ctx, cancel := context.WithCancel(context.Background())
-	g, ctx := errgroup.WithContext(ctx)
-
 	var cfg config
 	if err := env.Parse(&cfg); err != nil {
 		log.Fatalf("failed to load %s configuration : %s", svcName, err)
@@ -63,6 +59,8 @@ func main() {
 
 	var exitCode int
 	defer mglog.ExitWithError(&exitCode)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
@@ -75,63 +73,28 @@ func main() {
 	cvmsQueue := make(chan *cvms.ClientStreamMessage, 1000)
 
 	handler := agentlogger.NewProtoHandler(os.Stdout, &slog.HandlerOptions{Level: level}, logQueue)
-	logger := slog.New(handler)
-
 	eventSvc, err := events.New(svcName, logQueue)
 	if err != nil {
-		logger.Error(fmt.Sprintf("failed to create events service %s", err.Error()))
+		slog.Error("failed to create events service")
 		exitCode = 1
 		return
 	}
 
+	output := &diagnostics{Handler: handler, events: eventSvc, queue: logQueue}
+	logger := slog.New(output)
 	logClient, err := logclient.NewClient("/run/agents-secure-binding/log.sock")
 	if err != nil {
-		logger.Warn(fmt.Sprintf("failed to create log client: %s. Logging will be local only until service is available.", err))
+		logger.Warn("failed to create log client. Logging will be local only.")
 	} else {
 		defer logClient.Close()
 	}
 
-	g.Go(func() error {
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case msg := <-logQueue:
-				// A ready queue can win the select even after cancellation.
-				if ctx.Err() != nil {
-					return nil
-				}
-				if logClient == nil {
-					continue
-				}
-				switch m := msg.Message.(type) {
-				case *cvms.ClientStreamMessage_AgentLog:
-					err := logClient.SendLog(ctx, &logpb.LogEntry{
-						Message:       m.AgentLog.Message,
-						ComputationId: m.AgentLog.ComputationId,
-						Level:         m.AgentLog.Level,
-						Timestamp:     m.AgentLog.Timestamp,
-					})
-					if err != nil {
-						// The application logger feeds the same queue.
-						slog.Error("failed to send log", "service", svcName)
-					}
-				case *cvms.ClientStreamMessage_AgentEvent:
-					err := logClient.SendEvent(ctx, &logpb.EventEntry{
-						EventType:     m.AgentEvent.EventType,
-						Timestamp:     m.AgentEvent.Timestamp,
-						ComputationId: m.AgentEvent.ComputationId,
-						Details:       m.AgentEvent.Details,
-						Originator:    m.AgentEvent.Originator,
-						Status:        m.AgentEvent.Status,
-					})
-					if err != nil {
-						slog.Error("failed to send event", "service", svcName)
-					}
-				}
-			}
-		}
-	})
+	// Keep delivery alive while Process stops. A separate deadline bounds
+	// both quiescing the producers and draining the admitted records.
+	delivery, stopDelivery := context.WithCancel(context.Background())
+	defer stopDelivery()
+	sent := make(chan bool, 1)
+	go func() { sent <- sendDiagnostics(delivery, logClient, logQueue) }()
 
 	ccPlatform, err := platformselect.Resolve(cfg.AttestationPlatform)
 	if err != nil {
@@ -193,7 +156,7 @@ func main() {
 	}
 	defer runnerClient.Close()
 
-	svc := newService(ctx, logger, eventSvc, attClient, runnerClient, cfg.Vmpl)
+	svc := newService(ctx, logger, output, attClient, runnerClient, cfg.Vmpl)
 
 	if err := os.MkdirAll(storageDir, 0o755); err != nil {
 		logger.Error(fmt.Sprintf("failed to create storage directory: %s", err))
@@ -244,27 +207,24 @@ func main() {
 		return
 	}
 
-	g.Go(func() error {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
-		defer signal.Stop(ch)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	stopped := make(chan error, 1)
+	go func() { stopped <- mc.Process(ctx, cancel) }()
 
-		select {
-		case <-ch:
-			logger.Info("Received signal, shutting down...")
-			cancel()
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	})
-
-	g.Go(func() error {
-		return mc.Process(ctx, cancel)
-	})
-
-	if err := g.Wait(); err != nil {
-		logger.Error(fmt.Sprintf("%s service terminated: %s", svcName, err))
+	select {
+	case <-signals:
+		cancel()
+	case <-stopped:
+		slog.Error("agent service terminated unexpectedly")
+		exitCode = 1
+		return
+	}
+	if !output.shutdown(logger, stopped, sent, 3*time.Second) {
+		stopDelivery()
+		slog.Error("diagnostic delivery incomplete", "service", svcName)
+		exitCode = 1
 	}
 }
 

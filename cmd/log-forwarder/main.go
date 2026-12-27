@@ -5,20 +5,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms"
 	pb "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log/service"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/diagnostics"
 	mglog "github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/logging"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/clients"
 	cvmsgrpc "github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/clients/grpc/cvm"
 	"github.com/caarlos0/env/v11"
-	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 )
 
@@ -33,9 +32,6 @@ type config struct {
 }
 
 func main() {
-	ctx, cancel := context.WithCancel(context.Background())
-	g, ctx := errgroup.WithContext(ctx)
-
 	var cfg config
 	if err := env.Parse(&cfg); err != nil {
 		fmt.Printf("failed to load %s configuration : %s\n", svcName, err)
@@ -44,6 +40,8 @@ func main() {
 
 	var exitCode int
 	defer mglog.ExitWithError(&exitCode)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(cfg.LogLevel)); err != nil {
@@ -113,43 +111,38 @@ func main() {
 	svc := service.New(logger, cvmsClient, logQueue)
 	pb.RegisterLogCollectorServer(grpcServer, svc)
 
-	// Log Consumer Goroutine
-	g.Go(func() error {
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case msg := <-logQueue:
-				if err := stream.Send(msg); err != nil {
-					logger.Error(fmt.Sprintf("failed to send log to manager: %s", err))
-					// Reconnect logic would go here
-				}
-			}
-		}
-	})
+	sent := make(chan bool, 1)
+	go func() { sent <- forward(ctx, stream, logQueue) }()
 
-	g.Go(func() error {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, syscall.SIGINT, syscall.SIGTERM)
-		defer signal.Stop(ch)
-
-		select {
-		case <-ch:
-			logger.Info("Received signal, shutting down...")
-			cancel()
-			grpcServer.GracefulStop()
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	})
-
-	g.Go(func() error {
-		logger.Info(fmt.Sprintf("%s started on %s", svcName, socketPath))
-		return grpcServer.Serve(lis)
-	})
-
-	if err := g.Wait(); err != nil {
-		logger.Error(fmt.Sprintf("%s terminated: %s", svcName, err))
+	logger.Info(fmt.Sprintf("%s started on %s", svcName, socketPath))
+	if !diagnostics.Serve(grpcServer, lis, logger, func() bool {
+		// All SendLog and SendEvent handlers have returned.
+		close(logQueue)
+		return <-sent
+	}) {
+		cancel()
+		slog.Error("diagnostic delivery incomplete", "service", svcName)
+		exitCode = 1
 	}
+}
+
+// Send only hands a message to the local gRPC transport. Finish the stream
+// and check the peer's terminal status before closing the connection.
+func forward(ctx context.Context, stream cvms.Service_ProcessClient, queue <-chan *cvms.ClientStreamMessage) bool {
+	ok := true
+	for msg := range queue {
+		if ctx.Err() != nil {
+			return false
+		}
+		if err := stream.Send(msg); err != nil {
+			ok = false
+			slog.Error("failed to send log to manager", "service", svcName)
+		}
+	}
+	if err := stream.CloseSend(); err != nil {
+		return false
+	}
+	// The forwarder never requests control messages on this stream.
+	_, err := stream.Recv()
+	return ok && err == io.EOF
 }
