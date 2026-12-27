@@ -746,26 +746,36 @@ func startServers(ctx context.Context, cfg serveOptions) (*runningServers, error
 	return running, nil
 }
 
-func (s *runningServers) close(ctx context.Context) {
+func (s *runningServers) close(ctx context.Context) error {
 	// Graceful draining must outlive the cancellation that stopped serve.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if s.web.Shutdown(ctx) != nil {
-		_ = s.web.Close()
+	failed := false
+	for _, server := range []*http.Server{s.web, s.core} {
+		if server.Shutdown(ctx) != nil {
+			failed = true
+			_ = server.Close()
+		}
 	}
-	if s.core.Shutdown(ctx) != nil {
-		_ = s.core.Close()
+	// Attempt every cleanup. Underlying errors can contain private paths.
+	browserErr := s.browser.Close()
+	storeErr := s.store.Close()
+	if failed || browserErr != nil || storeErr != nil {
+		return errors.New("local approval service shutdown incomplete")
 	}
-	_ = s.browser.Close()
-	_ = s.store.Close()
+	return nil
 }
 
-func serve(ctx context.Context, cfg serveOptions, stdout, stderr io.Writer) error {
+func serve(ctx context.Context, cfg serveOptions, stdout, stderr io.Writer) (err error) {
 	running, err := startServers(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	defer running.close(ctx)
+	defer func() {
+		if closeErr := running.close(ctx); closeErr != nil {
+			err = errors.Join(err, closeErr)
+		}
+	}()
 	if err := writeJSON(stdout, struct {
 		Event       string `json:"event"`
 		CoreAddress string `json:"core_address"`
