@@ -54,3 +54,41 @@ the route. Only a reproduced product defect warrants a behavior change.
 This is a synthetic local check. It excludes downstream collection, reader
 permissions, timing, browser presentation and power loss. The #130 transcript
 automation and file sync controls remain separate.
+
+## O09 on the built Linux server
+
+The [application evidence rule](o08-o09-application-evidence.md#o09) also
+applies to ordinary output during [recovery](local-human-approval.md#recover-an-interrupted-proposal).
+The earlier handler test uses a test HTTP server and disables logger timestamps.
+The following separate check requires the actual unmodified `asb-human serve`
+process, its default logger and a fresh synthetic store for each case.
+
+1. Cross the same APPROVE and DECLINE decisions with receipt and loss of the
+   first decision reply. Use identical proposal, local identities and mutation
+   IDs. A loopback-only test connection must observe server bytes after a
+   decision becomes visible through a separate SQLite reader. Forward or
+   withhold those bytes without terminating TLS or recording wire contents.
+   Missing observation, a premature failure or a timeout fails the check.
+2. On loss the gateway must report an unavailable response and return no
+   result. On delivery its bytes must match the persisted result. Require the
+   exact retry under fresh authentication and a fresh agent inspection to
+   agree with that result. Require one decision, one update on approval and
+   zero on refusal before and after recovery. The SQLite observations have
+   the same limits as above.
+3. Capture process output through clean shutdown. Require exactly one ready
+   record and the startup instructions with the actual private login path.
+   Verify both complete TLS diagnostics against independently recorded peers
+   and valid UTC log times inside the run. Reject missing, duplicate, altered,
+   added or truncated output. Do not infer a leak from private caller output
+   or from an identifier generated before the decision.
+
+Run on Linux with cached dependencies and a Go toolchain matching `go.mod`.
+
+```sh
+GOWORK=off GOPROXY=off go test -race -count=3 -v ./cmd/asb-human \
+  -run '^TestPreviewBinary(Recovery|OutputControls)$'
+```
+
+The first boundary is the built core's reply to the authenticated gateway
+client. Browser delivery, external dispatch, collection after stderr and
+physical durability require separate observations.
