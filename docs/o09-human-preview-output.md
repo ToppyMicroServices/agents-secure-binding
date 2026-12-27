@@ -1,0 +1,56 @@
+# Human Preview recovery and output checks
+
+[O09 scope](https://github.com/ToppyMicroServices/agents-secure-binding/pull/131)
+at source base `1c32699f9faee08098f92e57abda92d104eeb2e8`. This is the local
+[approval application](local-human-approval.md#trust-and-storage-limits).
+Its setting, decision and original response commit in one SQLite transaction.
+A lost client reply leaves a durable decision recoverable. There is no external
+executor acknowledgement to infer, and no TaskCoord or HumanRelay registration.
+
+## Expected behavior before execution
+
+- Use temporary credentials, the real Human core handler over loopback TLS
+  1.3 with mandatory client certificates, the gateway client and the built
+  `agent`, `resume` and `inspect` commands. Keep the proposal, receipt path,
+  command IDs for mutations, credentials and initial state fixed. Give each
+  case a fresh database and each attempt fresh authentication.
+- Cross APPROVE and DECLINE with delivery and loss of the first gateway
+  decision response. Only withhold a successful response after the handler
+  returns. An exact retry must recover the same bytes. Compare the actual
+  setting and independently recorded SQLite writes before and after retry.
+  Each case requires one terminal decision. Approval changes the setting once
+  (false/0 to true/1), refusal leaves it unchanged. A repeated authenticated
+  request is allowed. Another setting write or decision is a failure.
+- Keep a test-only write history using triggers and a separate SQL reader.
+  This is independent of the command response but shares the database's
+  failure domain. It witnesses committed rows, not rolled-back attempts,
+  physical durability, or a remote effect.
+- Exercise response loss separately on a live Agent status read after the
+  decision. Require the original pending response on resubmission, one
+  actionable unknown-outcome message and no fabricated terminal result.
+  Fresh inspection and resumption must return the persisted terminal state.
+  A mismatched digest must yield no result. Do not retry a new mutation.
+
+## Observers and failure conditions
+
+1. The submitting user gets `proposal_saved`, the receipt and the original
+   proposal on stdout. Authorized status output includes the decision.
+   Check these against the database and expected operation. The gateway's
+   authenticated retry must preserve original command identity.
+2. The [documented CLI recovery advice](local-human-approval.md#recover-an-interrupted-proposal)
+   uses JSON stderr with a quoted path. Its default filename embeds a
+   pre-submission operation ID and can link records. Check the whole message
+   against the independently known path and fixed error. Report linkability
+   separately from evidence provenance. Keep both caller streams private.
+3. Require two real HTTP server diagnostics per case, bracketing recovery.
+   Compare the complete log with the fixed TLS refusal lines for the two
+   independently observed local peers. No recovery fields, identifiers or
+   extra events are allowed. Reject missing, duplicated, altered, truncated
+   and additional output. Compare CLI streams in full within each command
+   and delivery condition. No time or field filtering is allowed.
+
+An absent test, skip, lost capture or missing positive control cannot qualify
+the route. Only a reproduced product defect warrants a behavior change.
+This is a synthetic local check. It excludes downstream collection, reader
+permissions, timing, browser presentation and power loss. The #130 transcript
+automation and file sync controls remain separate.
