@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -122,7 +123,11 @@ func previewLedger(t *testing.T, db *sql.DB, decision humanapp.Command, pending 
 // refusal. The client independently supplies the exact peer for comparison.
 func previewPeer(t *testing.T, s *httptest.Server) string {
 	t.Helper()
-	addr := s.Listener.Addr().(*net.TCPAddr)
+	return previewPeerAt(t, s.Listener.Addr().(*net.TCPAddr), s.TLS.ClientCAs)
+}
+
+func previewPeerAt(t *testing.T, addr *net.TCPAddr, roots *x509.CertPool) string {
+	t.Helper()
 	if !addr.IP.IsLoopback() {
 		t.Fatal("expected loopback")
 	}
@@ -130,7 +135,7 @@ func previewPeer(t *testing.T, s *httptest.Server) string {
 	previewCheck(t, err)
 	defer conn.Close()
 	previewCheck(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
-	client := tls.Client(conn, &tls.Config{RootCAs: s.TLS.ClientCAs, ServerName: "localhost", MinVersion: tls.VersionTLS13})
+	client := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS13})
 	var b [1]byte
 	if n, err := client.Read(b[:]); n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("missing certificate was not promptly refused")

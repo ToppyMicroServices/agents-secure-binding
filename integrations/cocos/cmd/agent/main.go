@@ -97,6 +97,10 @@ func main() {
 			case <-ctx.Done():
 				return nil
 			case msg := <-logQueue:
+				// A ready queue can win the select even after cancellation.
+				if ctx.Err() != nil {
+					return nil
+				}
 				if logClient == nil {
 					continue
 				}
@@ -109,7 +113,8 @@ func main() {
 						Timestamp:     m.AgentLog.Timestamp,
 					})
 					if err != nil {
-						logger.Error("failed to send log", "error", err)
+						// The application logger feeds the same queue.
+						slog.Error("failed to send log", "service", svcName)
 					}
 				case *cvms.ClientStreamMessage_AgentEvent:
 					err := logClient.SendEvent(ctx, &logpb.EventEntry{
@@ -121,7 +126,7 @@ func main() {
 						Status:        m.AgentEvent.Status,
 					})
 					if err != nil {
-						logger.Error("failed to send event", "error", err)
+						slog.Error("failed to send event", "service", svcName)
 					}
 				}
 			}
@@ -266,9 +271,34 @@ func main() {
 func newService(ctx context.Context, logger *slog.Logger, eventSvc events.Service, attClient attestation_client.Client, runnerClient runnerclient.Client, vmpl int) agent.Service {
 	svc := agent.New(ctx, logger, eventSvc, attClient, runnerClient, vmpl)
 
-	svc = api.LoggingMiddleware(svc, logger)
+	return observeService(svc, logger)
+}
+
+func observeService(svc agent.Service, logger *slog.Logger) agent.Service {
+	svc = &readDiagnostics{Service: api.LoggingMiddleware(svc, logger), source: svc, logger: logger}
 	counter, latency := metrics.MakeMetrics(svcName, "api")
 	svc = api.MetricsMiddleware(svc, counter, latency)
 
 	return svc
+}
+
+// readDiagnostics keeps the pinned service's other method diagnostics.
+// State and Result replies belong to their callers. Log only that the
+// method returned, preserving the outer request metrics and role checks.
+type readDiagnostics struct {
+	agent.Service
+	source agent.Service
+	logger *slog.Logger
+}
+
+func (d *readDiagnostics) State() string {
+	state := d.source.State()
+	d.logger.Debug("Method State completed")
+	return state
+}
+
+func (d *readDiagnostics) Result(ctx context.Context) ([]byte, error) {
+	data, err := d.source.Result(ctx)
+	d.logger.Info("Method Result completed")
+	return data, err
 }

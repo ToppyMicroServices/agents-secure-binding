@@ -8,6 +8,7 @@ import (
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -29,7 +30,7 @@ func New(logger *slog.Logger, cvmsClient cvms.ServiceClient, queue chan *cvms.Cl
 }
 
 func (s *LogForwarder) SendLog(ctx context.Context, req *log.LogEntry) (*emptypb.Empty, error) {
-	s.logQueue <- &cvms.ClientStreamMessage{
+	return s.enqueue(ctx, &cvms.ClientStreamMessage{
 		Message: &cvms.ClientStreamMessage_AgentLog{
 			AgentLog: &cvms.AgentLog{
 				Message:       req.Message,
@@ -38,12 +39,11 @@ func (s *LogForwarder) SendLog(ctx context.Context, req *log.LogEntry) (*emptypb
 				Timestamp:     req.Timestamp,
 			},
 		},
-	}
-	return &emptypb.Empty{}, nil
+	})
 }
 
 func (s *LogForwarder) SendEvent(ctx context.Context, req *log.EventEntry) (*emptypb.Empty, error) {
-	s.logQueue <- &cvms.ClientStreamMessage{
+	return s.enqueue(ctx, &cvms.ClientStreamMessage{
 		Message: &cvms.ClientStreamMessage_AgentEvent{
 			AgentEvent: &cvms.AgentEvent{
 				EventType:     req.EventType,
@@ -54,6 +54,18 @@ func (s *LogForwarder) SendEvent(ctx context.Context, req *log.EventEntry) (*emp
 				Status:        req.Status,
 			},
 		},
+	})
+}
+
+func (s *LogForwarder) enqueue(ctx context.Context, msg *cvms.ClientStreamMessage) (*emptypb.Empty, error) {
+	// Reject an already canceled request even if the queue has room.
+	if err := ctx.Err(); err != nil {
+		return nil, status.FromContextError(err).Err()
 	}
-	return &emptypb.Empty{}, nil
+	select {
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	case s.logQueue <- msg:
+		return &emptypb.Empty{}, nil
+	}
 }

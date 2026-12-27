@@ -73,6 +73,10 @@ func main() {
 			case <-ctx.Done():
 				return nil
 			case msg := <-logQueue:
+				// A ready queue can win the select even after cancellation.
+				if ctx.Err() != nil {
+					return nil
+				}
 				if logClient == nil {
 					continue
 				}
@@ -85,7 +89,8 @@ func main() {
 						Timestamp:     m.AgentLog.Timestamp,
 					})
 					if err != nil {
-						logger.Error("failed to send log", "error", err)
+						// The application logger feeds the same queue.
+						slog.Error("failed to send log", "service", svcName)
 					}
 				}
 			}

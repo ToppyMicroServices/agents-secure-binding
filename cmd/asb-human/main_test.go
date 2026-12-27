@@ -78,7 +78,7 @@ func TestListenerConflictNamesThePortAndRecoveryFlag(t *testing.T) {
 			}
 			running, err := startServers(t.Context(), cfg)
 			if running != nil {
-				running.close(t.Context())
+				_ = running.close(t.Context())
 				t.Fatal("listener conflict unexpectedly started the service")
 			}
 			if err == nil || !strings.Contains(err.Error(), busy.Addr().String()) || !strings.Contains(err.Error(), "--"+listener+"-listen=127.0.0.1:0") {
