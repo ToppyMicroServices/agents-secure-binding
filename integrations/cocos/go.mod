@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/ToppyMicroServices/agents-secure-binding/modules/attestation/snp v0.1.1
 	github.com/ToppyMicroServices/agents-secure-binding/modules/attestation/tdx v0.1.2
-	github.com/ToppyMicroServices/agents-secure-binding/v2 v2.0.0-rc.2.0.20261029143530-abe9e145c0d2
+	github.com/ToppyMicroServices/agents-secure-binding/v2 v2.0.0-rc.3.0.20261227132709-474d9955ffbc
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/fatih/color v1.19.0
 	github.com/fxamacker/cbor/v2 v2.9.2
@@ -21,7 +21,6 @@ require (
 	github.com/spf13/pflag v1.0.10
 	github.com/veraison/corim v1.1.2
 	github.com/veraison/go-cose v1.3.0
-	golang.org/x/sync v0.25.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -98,6 +97,7 @@ require (
 	golang.org/x/exp v0.0.0-20240719175910-8a7402abbf56 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
