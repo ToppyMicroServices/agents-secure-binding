@@ -59,9 +59,16 @@ func TestAgentDrain(t *testing.T) {
 		logger.Info("normal")
 		d.SendEvent("fixture", "status", "ok", nil)
 		stopped := make(chan error, 1)
-		stopped <- context.Canceled
-		if d.shutdown(logger, stopped, sent, time.Second) == fail ||
-			!slices.Equal(sender.seen, []string{"normal", "status", "Received signal, shutting down..."}) {
+		// An ordinary error before shutdown is retained, even if its text
+		// matches the cancellation reported by the lifecycle callback.
+		logger.Error(context.Canceled.Error())
+		cancel := func() {
+			logger.Error(context.Canceled.Error())
+			d.SendEvent("fixture", "late", "ok", nil)
+			stopped <- context.Canceled
+		}
+		if d.shutdown(cancel, stopped, sent, time.Second) == fail ||
+			!slices.Equal(sender.seen, []string{"normal", "status", context.Canceled.Error(), "Received signal, shutting down..."}) {
 			t.Fatal("incorrect delivery order or outcome")
 		}
 		// Both late producer types must be safe after the cutoff.
@@ -77,7 +84,7 @@ func TestAgentFullQueueDeadline(t *testing.T) {
 	sent := make(chan bool, 1)
 	stopped := make(chan error, 1)
 	stopped <- context.Canceled
-	if d.shutdown(logger, stopped, sent, 20*time.Millisecond) {
+	if d.shutdown(func() {}, stopped, sent, 20*time.Millisecond) {
 		t.Fatal("reported success with blocked shutdown log")
 	}
 	// Release the blocked producer after the deadline.
@@ -103,7 +110,7 @@ func TestAgentCutoffConcurrentProducers(t *testing.T) {
 	}
 	stopped := make(chan error, 1)
 	stopped <- context.Canceled
-	ok := d.shutdown(logger, stopped, sent, time.Second)
+	ok := d.shutdown(func() {}, stopped, sent, time.Second)
 	group.Wait()
 	if !ok || !slices.Contains(sender.seen, "Received signal, shutting down...") {
 		t.Fatal("lost shutdown control")

@@ -142,7 +142,17 @@ func forward(ctx context.Context, stream cvms.Service_ProcessClient, queue <-cha
 	if err := stream.CloseSend(); err != nil {
 		return false
 	}
-	// The forwarder never requests control messages on this stream.
-	_, err := stream.Recv()
-	return ok && err == io.EOF
+	// The sample CVMS peer can send control envelopes on every stream.
+	// Ignore them without dispatching or logging them. Only the terminal
+	// status can confirm completion, within the original shutdown budget.
+	for ctx.Err() == nil {
+		reply, err := stream.Recv()
+		if err != nil {
+			return ok && err == io.EOF
+		}
+		if reply == nil {
+			return false
+		}
+	}
+	return false
 }

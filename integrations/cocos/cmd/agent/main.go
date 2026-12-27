@@ -215,13 +215,12 @@ func main() {
 
 	select {
 	case <-signals:
-		cancel()
 	case <-stopped:
 		slog.Error("agent service terminated unexpectedly")
 		exitCode = 1
 		return
 	}
-	if !output.shutdown(logger, stopped, sent, 3*time.Second) {
+	if !output.shutdown(cancel, stopped, sent, 3*time.Second) {
 		stopDelivery()
 		slog.Error("diagnostic delivery incomplete", "service", svcName)
 		exitCode = 1

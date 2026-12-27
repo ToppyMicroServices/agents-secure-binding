@@ -24,9 +24,15 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-type receiver struct{}
+type receiver struct {
+	ready chan error
+}
 
-func (receiver) Run(ctx context.Context, _ string, _ transport.SendFunc, _ credentials.AuthInfo) {
+func (r receiver) Run(ctx context.Context, _ string, send transport.SendFunc, _ credentials.AuthInfo) {
+	// The sample CVMS peer sends a run request to every connected stream.
+	r.ready <- send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_RunReq{
+		RunReq: &cvms.ComputationRunReq{Id: "fixture"},
+	}})
 	<-ctx.Done()
 }
 
@@ -36,7 +42,8 @@ func TestForwardWaitsForPeerHandoff(t *testing.T) {
 	incoming := make(chan *cvms.ClientStreamMessage)
 	lis := bufconn.Listen(65536)
 	server := grpc.NewServer()
-	cvms.RegisterServiceServer(server, transport.NewServer(incoming, receiver{}))
+	ready := make(chan error, 1)
+	cvms.RegisterServiceServer(server, transport.NewServer(incoming, receiver{ready: ready}))
 	go func() { _ = server.Serve(lis) }()
 	defer server.Stop()
 	conn, err := grpc.NewClient("passthrough:///fixture", grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -51,6 +58,14 @@ func TestForwardWaitsForPeerHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("missing control envelope")
+	}
 	q := make(chan *cvms.ClientStreamMessage, 2)
 	collector := service.New(slog.Default(), client, q)
 	ts := timestamppb.Now()
@@ -87,6 +102,7 @@ type fixtureStream struct {
 	cvms.Service_ProcessClient
 	sendErr, closeErr, recvErr error
 	sends                      int
+	reply                      bool
 }
 
 func (s *fixtureStream) Send(*cvms.ClientStreamMessage) error {
@@ -99,15 +115,22 @@ func (s *fixtureStream) Send(*cvms.ClientStreamMessage) error {
 
 func (s *fixtureStream) CloseSend() error { return s.closeErr }
 
-func (s *fixtureStream) Recv() (*cvms.ServerStreamMessage, error) { return nil, s.recvErr }
+func (s *fixtureStream) Recv() (*cvms.ServerStreamMessage, error) {
+	if s.reply {
+		s.reply = false
+		return &cvms.ServerStreamMessage{}, nil
+	}
+	return nil, s.recvErr
+}
 
 func TestForwardRejectsUnconfirmedDelivery(t *testing.T) {
 	failed := errors.New("synthetic")
 	for name, stream := range map[string]*fixtureStream{
-		"send then success": {sendErr: failed, recvErr: io.EOF},
-		"half close":        {closeErr: failed, recvErr: io.EOF},
-		"peer status":       {recvErr: failed},
-		"nonterminal reply": {},
+		"send then success":   {sendErr: failed, recvErr: io.EOF},
+		"half close":          {closeErr: failed, recvErr: io.EOF},
+		"peer status":         {recvErr: failed},
+		"empty receive":       {},
+		"error after control": {reply: true, recvErr: failed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			queue := make(chan *cvms.ClientStreamMessage, 2)
