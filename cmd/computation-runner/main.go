@@ -9,12 +9,11 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/events"
 	logpb "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log"
 	pb "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/runner"
-	runnerevents "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/runner/events"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/runner/service"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/diagnostics"
 	agentlogger "github.com/ToppyMicroServices/agents-secure-binding/v2/internal/logger"
@@ -65,11 +64,17 @@ func main() {
 		defer logClient.Close()
 	}
 
+	// A warning is produced inside os/exec's stderr copy. Waiting there
+	// for a collector RPC can turn a successful exit into ErrWaitDelay.
+	// Admit both record types to the same bounded FIFO before returning.
+	eventSvc, err := events.New(svcName, logQueue)
+	if err != nil {
+		logger.Error("failed to create events service")
+		exitCode = 1
+		return
+	}
 	sent := make(chan bool, 1)
-	go func() { sent <- sendLogs(ctx, logClient, logQueue) }()
-
-	var eventFailed atomic.Bool
-	eventSvc := runnerevents.NewAdapterWithContext(ctx, logClient, svcName, func() { eventFailed.Store(true) })
+	go func() { sent <- sendDiagnostics(ctx, logClient, logQueue) }()
 
 	lis, err := listenRunnerSocket(socketPath)
 	if err != nil {
@@ -85,9 +90,9 @@ func main() {
 
 	logger.Info(fmt.Sprintf("%s started on %s", svcName, socketPath))
 	if !diagnostics.Serve(grpcServer, lis, logger, func() bool {
-		// GracefulStop joined the worker RPCs, including direct event sends.
+		// GracefulStop joined the worker RPCs. Drain both record types.
 		close(logQueue)
-		return <-sent && !eventFailed.Load()
+		return <-sent
 	}) {
 		cancel()
 		slog.Error("diagnostic delivery incomplete", "service", svcName)
@@ -95,22 +100,37 @@ func main() {
 	}
 }
 
-func sendLogs(ctx context.Context, client logclient.Client, queue <-chan *cvms.ClientStreamMessage) bool {
+func sendDiagnostics(ctx context.Context, client logclient.Client, queue <-chan *cvms.ClientStreamMessage) bool {
 	ok := client != nil
 	for msg := range queue {
 		if ctx.Err() != nil {
 			return false
 		}
-		l := msg.GetAgentLog()
-		if client == nil || l == nil {
+		if client == nil {
+			continue
+		}
+		var err error
+		failure := "failed to send log"
+		switch {
+		case msg.GetAgentLog() != nil:
+			l := msg.GetAgentLog()
+			err = client.SendLog(ctx, &logpb.LogEntry{
+				Message: l.Message, ComputationId: l.ComputationId, Level: l.Level, Timestamp: l.Timestamp,
+			})
+		case msg.GetAgentEvent() != nil:
+			e := msg.GetAgentEvent()
+			failure = "failed to send event to log-forwarder"
+			err = client.SendEvent(ctx, &logpb.EventEntry{
+				EventType: e.EventType, ComputationId: e.ComputationId, Timestamp: e.Timestamp,
+				Originator: e.Originator, Status: e.Status, Details: e.Details,
+			})
+		default:
 			ok = false
 			continue
 		}
-		if err := client.SendLog(ctx, &logpb.LogEntry{
-			Message: l.Message, ComputationId: l.ComputationId, Level: l.Level, Timestamp: l.Timestamp,
-		}); err != nil {
+		if err != nil {
 			ok = false
-			slog.Error("failed to send log", "service", svcName)
+			slog.Error(failure, "service", svcName)
 		}
 	}
 	return ok

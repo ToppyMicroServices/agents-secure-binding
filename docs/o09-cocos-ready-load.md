@@ -79,3 +79,45 @@ one write, two small queue capacities and one in-flight send. It checks
 ordering and shutdown conditions, not Go scheduling or throughput.
 A full queue or stalled local writer can still block. No v1, authentication,
 cryptography or message authorization change. No new Tamarin claim.
+
+## Replay
+
+Use the [offline Debian and Go caches](o09-cocos-result-separation.md#reproduce-on-an-offline-linux-amd64-host).
+Run from a clean Linux amd64 checkout with Go 1.26.12 and Quint 0.35.0.
+The VM runner builds the standalone agent with its pinned module and
+the workspace runner, forwarder and receiver. Never launch the tagged
+guest test directly on the host.
+
+```sh
+go test -race -count=1 ./cmd/computation-runner ./test/cocos ./internal/diagnostics
+go vet -tags=cocos_vm ./test/cocos
+quint typecheck formal/quint/CocosRunnerQueue.qnt
+quint test formal/quint/CocosRunnerQueue.qnt --backend=typescript --seed=0x09
+python3 test/cocos/run.py "$DEB_CACHE"
+python3 test/cocos/run.py "$DEB_CACHE" --reuse
+python3 test/cocos/run.py "$DEB_CACHE" --ack
+python3 test/cocos/run.py "$DEB_CACHE" --slow-ack
+python3 test/cocos/run.py "$DEB_CACHE" --wave
+python3 test/cocos/run.py "$DEB_CACHE" --soak
+```
+
+The two acknowledgement modes are paired single-job controls with the
+same local relay. Only the warning RPC reply is delayed. The relay counts
+successful handler responses separately from the real forwarder's CVMS
+delivery. `--wave` launches three concurrent QEMU processes with alternating
+A/B, B/A and A/B inputs. Each guest reuses the same agent, runner and
+forwarder for 16 jobs. Require 16 Ready notifications, 16 ledger appends,
+16 exact readbacks, 47 zero-byte denials, 78 control replies, 354 logs
+and 127 events per guest. Keep the original two-job budgets. Scale the
+overall receiver budget by eight for 16 jobs plus the same 40 s host
+allowance. All per-operation deadlines are unchanged.
+
+`--soak` repeats complete waves until the sum of the three-way intersections
+of the host-observed emulator intervals reaches 1,800 seconds, with at least
+two waves. No other interval counts. These intervals include guest boot
+and shutdown. `max_us` measures the longest time from entering the wait
+after upload until the receiver observes Ready within a guest. Neither
+measurement is worker CPU time. A failed wave stops the experiment.
+This exercises repeated startup, rotation and shutdown under sustained
+load. It does not measure a single 30-minute process or establish a
+guarantee for unbounded load, retention, or downstream readers.
