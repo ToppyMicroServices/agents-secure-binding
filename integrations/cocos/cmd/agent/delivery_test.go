@@ -119,7 +119,7 @@ func TestAgentCutoffConcurrentProducers(t *testing.T) {
 }
 
 // Force both orders of the ReceivingAlgorithm action and the logging
-// middleware's deferred WithGroup, without relying on goroutine scheduling.
+// middleware's successful WithGroup, without relying on goroutine scheduling.
 func TestSetupDiagnosticID(t *testing.T) {
 	const current = "current"
 	for _, tc := range []struct{ name, initial string }{

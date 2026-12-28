@@ -234,29 +234,53 @@ func newService(ctx context.Context, logger *slog.Logger, eventSvc events.Servic
 }
 
 func observeService(svc agent.Service, logger *slog.Logger) agent.Service {
-	svc = &readDiagnostics{Service: api.LoggingMiddleware(svc, logger), source: svc, logger: logger}
+	svc = &serviceDiagnostics{Service: api.LoggingMiddleware(svc, logger), source: svc, logger: logger}
 	counter, latency := metrics.MakeMetrics(svcName, "api")
 	svc = api.MetricsMiddleware(svc, counter, latency)
 
 	return svc
 }
 
-// readDiagnostics keeps the pinned service's other method diagnostics.
-// State and Result replies belong to their callers. Log only that the
-// method returned, preserving the outer request metrics and role checks.
-type readDiagnostics struct {
+// serviceDiagnostics scopes the shared Cocos log ID to an accepted computation.
+// State and Result replies belong to their callers. Preserve the outer
+// request metrics and role checks and the other pinned method diagnostics.
+type serviceDiagnostics struct {
 	agent.Service
 	source agent.Service
 	logger *slog.Logger
 }
 
-func (d *readDiagnostics) State() string {
+func (d *serviceDiagnostics) InitComputation(ctx context.Context, cmp agent.Computation) error {
+	// The pinned middleware also sets the shared ID on error. Preserve the
+	// warning about the attempted computation without binding later records.
+	begin := time.Now()
+	err := d.source.InitComputation(ctx, cmp)
+	message := fmt.Sprintf("Method InitComputation for computation id %s took %s to complete", cmp.ID, time.Since(begin))
+	if err != nil {
+		d.logger.Warn(fmt.Sprintf("%s with error: %s", message, err))
+		return err
+	}
+	d.logger.WithGroup(cmp.ID).Info(message + " without errors")
+	return nil
+}
+
+func (d *serviceDiagnostics) StopComputation(ctx context.Context) error {
+	if err := d.Service.StopComputation(ctx); err != nil {
+		return err
+	}
+	// Keep the stop diagnostic under the old ID, then clear the shared
+	// proto handler before returning to CVMS. Logger.WithGroup("") is a no-op.
+	d.logger.Handler().WithGroup("")
+	return nil
+}
+
+func (d *serviceDiagnostics) State() string {
 	state := d.source.State()
 	d.logger.Debug("Method State completed")
 	return state
 }
 
-func (d *readDiagnostics) Result(ctx context.Context) ([]byte, error) {
+func (d *serviceDiagnostics) Result(ctx context.Context) ([]byte, error) {
 	data, err := d.source.Result(ctx)
 	d.logger.Info("Method Result completed")
 	return data, err

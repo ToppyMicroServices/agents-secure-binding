@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,4 +121,84 @@ func checkReadMetrics(t *testing.T, registry *prometheus.Registry) {
 			t.Fatal("missing read metric")
 		}
 	}
+}
+
+// Drive the production logging and metrics wrappers through consecutive
+// requests. Only the underlying service responses are synthetic.
+type lifecycleFixture struct {
+	agent.Service
+	initErr, stopErr error
+}
+
+func (f *lifecycleFixture) InitComputation(context.Context, agent.Computation) error {
+	return f.initErr
+}
+
+func (f *lifecycleFixture) StopComputation(context.Context) error {
+	return f.stopErr
+}
+
+func TestDiagnosticLifetime(t *testing.T) {
+	old := prometheus.DefaultRegisterer
+	prometheus.DefaultRegisterer = prometheus.NewRegistry()
+	t.Cleanup(func() { prometheus.DefaultRegisterer = old })
+	var out bytes.Buffer
+	queue := make(chan *cvms.ClientStreamMessage, 32)
+	d := &diagnostics{Handler: agentlogger.NewProtoHandler(&out, nil, queue), queue: queue}
+	logger := slog.New(d)
+	source := new(lifecycleFixture)
+	svc := observeService(source, logger)
+
+	check := func(prefix, level, id string) {
+		t.Helper()
+		if len(queue) != 1 {
+			t.Fatal("expected one diagnostic")
+		}
+		log := (<-queue).GetAgentLog()
+		line, err := out.ReadBytes('\n')
+		var local events.EventsLogs
+		if err != nil || out.Len() != 0 || protojson.Unmarshal(line, &local) != nil {
+			t.Fatal("missing or extra local diagnostic")
+		}
+		copy := local.GetAgentLog()
+		if log.GetComputationId() != id || copy.GetComputationId() != id ||
+			log.GetLevel() != level || copy.GetLevel() != level ||
+			!strings.HasPrefix(log.GetMessage(), prefix) || copy.GetMessage() != log.GetMessage() {
+			t.Errorf("%s: local ID %q, forwarded ID %q, want %q", prefix, copy.GetComputationId(), log.GetComputationId(), id)
+		}
+	}
+	probe := func(id string) {
+		t.Helper()
+		logger.Info("ordinary")
+		check("ordinary", "INFO", id)
+	}
+	initRun := func(id, wantID, level string) {
+		t.Helper()
+		if err := svc.InitComputation(t.Context(), agent.Computation{ID: id}); err != source.initErr {
+			t.Fatal("init outcome changed")
+		}
+		check("Method InitComputation for computation id "+id+" took ", level, wantID)
+	}
+	stop := func(level string) {
+		t.Helper()
+		if err := svc.StopComputation(t.Context()); err != source.stopErr {
+			t.Fatal("stop outcome changed")
+		}
+		check("Method StopComputation took ", level, "first")
+	}
+	probe("")
+	initRun("first", "first", "INFO")
+	probe("first")
+	source.stopErr = errors.New("synthetic stop failure")
+	stop("WARN")
+	probe("first")
+	source.stopErr = nil
+	stop("INFO")
+	probe("")
+	source.initErr = agent.ErrStateNotReady
+	initRun("declined", "", "WARN")
+	probe("")
+	source.initErr = nil
+	initRun("next", "next", "INFO")
+	probe("next")
 }

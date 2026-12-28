@@ -53,8 +53,8 @@ func (d *diagnostics) SendEvent(id, event, status string, details json.RawMessag
 	defer d.mu.Unlock()
 	if !d.closed.Load() {
 		// The accepted computation emits this event synchronously before
-		// its setup logs. That action can precede InitComputation's deferred
-		// WithGroup. Bind the same ID under the shared handler lock.
+		// its setup logs. It can run before InitComputation returns.
+		// Bind the same ID under the shared handler lock.
 		if id != "" && event == agent.ReceivingAlgorithm.String() && status == agent.InProgress.String() {
 			d.Handler.WithGroup(id)
 		}

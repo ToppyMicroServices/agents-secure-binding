@@ -93,7 +93,7 @@ network card or host privileges are needed.
 export GOTOOLCHAIN=local GOPROXY=off GOTELEMETRY=off
 go test -race -count=1 -v ./test/cocos
 go vet -tags cocos_vm ./test/cocos
-(cd integrations/cocos && GOWORK=off go test -race -count=100 -run '^TestSetupDiagnosticID$' ./cmd/agent)
+(cd integrations/cocos && GOWORK=off go test -race -count=100 -run '^(TestSetupDiagnosticID|TestDiagnosticLifetime)$' ./cmd/agent)
 python3 test/cocos/run.py /path/to/deb-cache
 ```
 
@@ -122,27 +122,34 @@ does not promise general output sanitization or prove a subscriber policy.
 
 The guest waits for RunRes and both automatic-download diagnostics before
 writing the worker input and uploading any program. The asynchronous
-ReceivingAlgorithm action can log before InitComputation's deferred
-WithGroup sets the shared handler ID. See `agent/service.go:260–265,462–473,545`,
+ReceivingAlgorithm action could log before the original InitComputation
+middleware set the shared handler ID. See `agent/service.go:260–265,462–473,545`,
 `agent/api/logging.go:43–48`, `integrations/cocos/cmd/agent/delivery.go:41–62`
 and `integrations/cocos/internal/logger/protohandler.go:109–112`.
 Independent replay at `e20dfef8` found both IDs absent in one guest of
-each pair. Both pairs failed. These messages preceded worker input, so
+each of two pairs. A separate four-pair replay observed the same failure
+in the third pair. These messages preceded worker input, so
 the discrepancy alone does not establish private result disclosure.
 
 The standalone agent now binds the computation ID on its synchronous
 `ReceivingAlgorithm/InProgress` notification under the existing diagnostics
 lock. This action follows the service's computation lifetime check and
-precedes both setup messages. The existing middleware binds the same ID
-if it runs first. Startup logs before the action keep their existing
+precedes both setup messages. The local InitComputation wrapper binds
+the same ID on success if it runs first. Startup logs before the action keep their existing
 behavior. This changes no event, authorization rule or queue operation.
 The ID remains a possible link between ordinary logs and lifecycle status.
 
 `TestSetupDiagnosticID` forces each order and a previous binding at the
 handler boundary. It also checks that unrelated events and an empty ID
-cannot select a new group. The previous binding case does not exercise
-a complete VM reset. Neither the fixture nor the change addresses other
-logging during reset or a rejected initialization.
+cannot select a new group. `TestDiagnosticLifetime` uses the actual Cocos
+diagnostic and metrics wrappers with synthetic service replies. It checks
+local stdout and the producer queue across a successful initialization,
+a failed stop, a successful stop, a rejected initialization and the next
+successful computation. A failed stop retains the association. A successful
+stop logs under the old ID and then clears it before returning to CVMS.
+An initialization warning still describes the attempted ID in its message
+without binding the rejected ID to later logs. These are component checks.
+The paired guests each run a single job and do not exercise a live reset.
 
 Both IDs remain mandatory. Five additional controls check either or both
 missing IDs and concurrent output discrepancies. A setup-only diagnosis
