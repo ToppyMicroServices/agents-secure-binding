@@ -78,3 +78,18 @@ Use synthetic data, private temporary storage, local sockets and NIC-less
 guests. Do not run live provider tests or use a shared host service manager.
 No production state transition, authorization or cryptographic change is
 planned. Prior bounded models cover their stated assumptions only.
+
+### Additional gRPC observation
+
+Use the workspace's actual agent server, client stats handlers and signed
+Result method over a private Unix socket. A test-only backend supplies two
+successful byte strings of different lengths and two private errors with
+the same RPC code. An unrelated role must get no bytes. Keep RPC results
+and error details intact for the authorized caller. Compare both client
+and server observations. The allowed telemetry consists of the method,
+RPC system, status code, endpoint, independently generated span identities
+and timing. No free-form result text in span status, events, attributes or
+metric dimensions. Fail if either side disappears. Establish a failing
+observation before any product edit. The default commands install no
+collector for these hooks. A recording SDK in the test does not prove an
+export in a running deployment.
