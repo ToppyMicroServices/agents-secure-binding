@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strconv"
 	"testing"
 	"testing/synctest"
 
@@ -96,4 +97,55 @@ func TestRunnerDiagnosticRejectsMissingClientOrUnknownRecord(t *testing.T) {
 	close(queue)
 	require.False(t, sendDiagnostics(t.Context(), &collector{}, queue))
 	require.False(t, sendDiagnostics(t.Context(), nil, queue))
+}
+
+// Hold the first event in flight, fill the same capacity used by main,
+// and observe the blocked stderr copy and every subsequent delivery.
+func TestO09RunnerQueuePressure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue := make(chan *cvms.ClientStreamMessage, 1000)
+		svc, err := events.New(svcName, queue)
+		require.NoError(t, err)
+		client := &collector{reply: make(chan error, 1)}
+		done := make(chan bool, 1)
+		go func() { done <- sendDiagnostics(t.Context(), client, queue) }()
+		stamp := timestamppb.Now()
+		svc.SendEvent("fixture", "AlgorithmRun", "Warning", nil)
+		synctest.Wait()
+		for i := range cap(queue) {
+			queue <- &cvms.ClientStreamMessage{Message: &cvms.ClientStreamMessage_AgentLog{
+				AgentLog: &cvms.AgentLog{Timestamp: stamp, Level: "INFO", ComputationId: "fixture", Message: strconv.Itoa(i)},
+			}}
+		}
+		logger := slog.New(agentlogger.NewProtoHandler(io.Discard, nil, queue)).WithGroup("fixture")
+		w := logging.Stderr{Logger: logger, EventSvc: svc, CmpID: "fixture"}
+		copied := make(chan bool, 1)
+		go func() {
+			n, err := w.Write([]byte("notice"))
+			copied <- n == 6 && err == nil
+		}()
+		synctest.Wait()
+		require.Len(t, client.records, 1)
+		require.Len(t, queue, cap(queue))
+		require.Empty(t, copied)
+		client.reply <- nil
+		require.True(t, <-copied)
+		close(queue)
+		synctest.Wait()
+		require.Empty(t, done)
+		client.reply <- nil
+		require.True(t, <-done)
+		require.Len(t, client.records, cap(queue)+3)
+		warning := &logpb.EventEntry{EventType: "AlgorithmRun", ComputationId: "fixture", Originator: svcName, Status: "Warning", Timestamp: stamp}
+		require.True(t, proto.Equal(client.records[0], warning))
+		for i := range cap(queue) {
+			require.True(t, proto.Equal(client.records[i+1], &logpb.LogEntry{
+				Message: strconv.Itoa(i), ComputationId: "fixture", Level: "INFO", Timestamp: stamp,
+			}))
+		}
+		require.True(t, proto.Equal(client.records[cap(queue)+1], &logpb.LogEntry{
+			Message: "notice", ComputationId: "fixture", Level: "ERROR", Timestamp: stamp,
+		}))
+		require.True(t, proto.Equal(client.records[cap(queue)+2], warning))
+	})
 }
