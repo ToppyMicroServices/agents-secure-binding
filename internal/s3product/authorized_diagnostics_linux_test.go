@@ -17,7 +17,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,7 +47,15 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.configure(t, store.Namespace(), lp.Action{Operation: awsiam.Operation, Resource: "arn:aws:s3:::asb-test-bucket/read.txt"}, solution.ProblemDigest)
+	action := lp.Action{
+		Operation: awsiam.Operation,
+		Resource:  "arn:aws:s3:::asb-test-bucket/read.txt",
+		Arguments: liveJSON(t, awsiam.Arguments{
+			ProfileDigest: profile.Digest(), ExpectedBucketOwner: "111122223333",
+			IfMatch: `"0123456789abcdef0123456789abcdef"`, RangeStart: 0, RangeEnd: 3,
+		}),
+	}
+	h.configure(t, store.Namespace(), action, solution.ProblemDigest)
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +71,8 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 	h.config.WebIdentityTokenFile = h.write(t, "token", []byte("header.payload.signature"))
 	// Only the downstream adapter is synthetic. The packaged S3 application
 	// registers no reconciler, so an uncertain operation stays unresolved.
+	type observation struct{ request, decision, diagnostic string }
+	observed := make(map[lp.ExecutionState]observation)
 	for _, state := range []lp.ExecutionState{lp.ExecutionSucceeded, lp.ExecutionFailed, lp.ExecutionUnknown} {
 		t.Run(string(state), func(t *testing.T) {
 			dir := t.TempDir()
@@ -79,25 +91,18 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 			run, stop := context.WithCancel(ctx)
 			done := make(chan struct{})
 			var serverErr error
-			type entry struct {
-				id     string
-				result lp.EffectResult
+			authority := &readAuthority{dir: t.TempDir(), mandate: h.mandate, loseReply: state == lp.ExecutionUnknown}
+			policy := "allow"
+			if state == lp.ExecutionFailed {
+				policy = "refuse"
 			}
-			var ledger []entry
-			mock := func(_ context.Context, id string, _ lp.Request, _ lp.Solution) (lp.EffectResult, error) {
-				result := lp.EffectResult{State: state, EvidenceDigest: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(state)))}
-				if state == lp.ExecutionUnknown {
-					result.State = lp.ExecutionSucceeded
-				}
-				ledger = append(ledger, entry{id, result})
-				if state == lp.ExecutionUnknown {
-					return lp.EffectResult{}, errors.New("synthetic lost reply " + result.EvidenceDigest)
-				}
-				return result, nil
+			if err := os.WriteFile(filepath.Join(authority.dir, "policy"), []byte(policy+"\n"), 0o600); err != nil {
+				t.Fatal(err)
 			}
+			start := time.Now()
 			go func() {
 				defer close(done)
-				serverErr = serveConfigured(run, loaded, mock, &sink)
+				serverErr = serveConfigured(run, loaded, authority.execute, &sink)
 			}()
 			defer func() { stop(); <-done }()
 			for {
@@ -118,20 +123,23 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 			defer transport.CloseIdleConnections()
 			h.client = &http.Client{Transport: transport, Timeout: 3 * time.Second}
 			capability := h.authorize(t, solution)
-			for _, mode := range []string{"execute", "execute", "reconcile"} {
+			var first lp.ExecutionRecord
+			for i, mode := range []string{"execute", "execute", "reconcile"} {
 				status, response := h.requestO09(t, mode, capability)
 				if state == lp.ExecutionUnknown {
 					if status != http.StatusConflict || response.Error != "outcome_unknown" || response.State != state || response.Execution != nil {
 						t.Fatal("uncertain read was retried or resolved without trusted evidence")
 					}
-				} else if status != http.StatusOK || response.Execution == nil || response.Execution.State != state {
+				} else if status != http.StatusOK || response.Error != "" || response.Execution == nil || response.Execution.State != state {
 					t.Fatalf("%s returned HTTP %d with an unexpected result", mode, status)
 				}
-				if response.Execution != nil {
-					audit := inspectOperation(ctx, t, h)
-					if audit != *response.Execution {
-						t.Fatal("audit and HTTP receipt differ")
-					}
+				audit := inspectOperation(ctx, t, h)
+				if i == 0 {
+					first = audit
+					authority.check(t, first, state)
+				}
+				if audit != first || (response.Execution != nil && audit != *response.Execution) {
+					t.Fatal("protected record changed or disagreed with the HTTP receipt")
 				}
 			}
 			// A collector normally uses GET. Check both that request and
@@ -154,26 +162,122 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 			}
 			stop()
 			<-done
+			end := time.Now()
 			if serverErr != nil {
 				t.Fatal(serverErr)
 			}
-			if len(ledger) != 1 || ledger[0].id != h.operation.ID {
-				t.Fatal("expected exactly one independent ledger entry")
-			}
 			receipt := inspectOperation(ctx, t, h)
-			if receipt.State != state {
-				t.Fatal("wrong operator-visible status")
+			if receipt != first {
+				t.Fatal("protected record changed at shutdown")
 			}
-			if state == lp.ExecutionUnknown {
-				if receipt.EvidenceDigest != "" || ledger[0].result.State != lp.ExecutionSucceeded {
-					t.Fatal("unknown must not carry an outcome")
-				}
-			} else if receipt.EvidenceDigest != ledger[0].result.EvidenceDigest {
-				t.Fatal("executed result unavailable to the operator")
-			}
+			decision := authority.check(t, receipt, state)
 			checkO09Events(t, sink.Bytes(), "shutdown/draining")
+			var event diagnosticEvent
+			if json.Unmarshal(sink.Bytes(), &event) != nil || event.Time.Before(start) || event.Time.After(end) {
+				t.Fatal("shutdown outside capture window")
+			}
+			normalized := bytes.Replace(sink.Bytes(), []byte(event.Time.Format(time.RFC3339Nano)), []byte("<time>"), 1)
+			observed[state] = observation{receipt.RequestDigest, decision, string(normalized)}
 		})
 	}
+	success, refused, lost := observed[lp.ExecutionSucceeded], observed[lp.ExecutionFailed], observed[lp.ExecutionUnknown]
+	if len(observed) != 3 || success != lost || success.request != refused.request ||
+		success.decision == refused.decision || success.diagnostic != refused.diagnostic {
+		t.Fatal("incomplete pair, inconsistent effect controls or different ordinary diagnostics")
+	}
+}
+
+// The local read authority counts every dispatch, even duplicates. It records
+// the delivery separately from the decision and syncs both before replying.
+// Only the private policy file changes between success and explicit refusal.
+type readAuthority struct {
+	dir       string
+	mandate   lp.Mandate
+	loseReply bool
+	calls     atomic.Int32
+	cleanExit atomic.Int32
+}
+
+func (a *readAuthority) execute(ctx context.Context, id string, request lp.Request, _ lp.Solution) (lp.EffectResult, error) {
+	a.calls.Add(1)
+	digest, err := lp.DigestExecution(id, a.mandate, request)
+	if err != nil {
+		return lp.EffectResult{}, err
+	}
+	raw, err := a.read(ctx, id, digest)
+	if err != nil {
+		return lp.EffectResult{}, err
+	}
+	evidence := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+	switch string(raw) {
+	case id + " " + digest + " served data\n":
+		return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: evidence}, nil
+	case id + " " + digest + " refused\n":
+		return lp.EffectResult{State: lp.ExecutionFailed, EvidenceDigest: evidence}, nil
+	default:
+		return lp.EffectResult{}, errors.New("invalid synthetic read response")
+	}
+}
+
+func (a *readAuthority) read(ctx context.Context, id, digest string) ([]byte, error) {
+	const worker = `
+umask 077
+printf '%s %s\n' "$1" "$2" >> dispatch
+: >> delivery
+read -r policy < policy
+case "$policy" in
+  allow)  printf 'data' >> delivery; reply='served data' ;;
+  refuse) reply='refused' ;;
+  *) exit 2 ;;
+esac
+printf '%s %s %s\n' "$1" "$2" "$reply" >> decision
+sync dispatch delivery decision
+printf '%s %s %s\n' "$1" "$2" "$reply"
+`
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-eu", "-c", worker, "read", id, digest)
+	cmd.Dir, cmd.Env = a.dir, []string{"PATH=/usr/bin:/bin", "LANG=C"}
+	var reply, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &reply, &stderr
+	if a.loseReply {
+		// Lose confirmation at the effect boundary, before the executor
+		// receives any receipt. The independent files are still observable.
+		cmd.Stdout = io.Discard
+	}
+	if err := cmd.Run(); err != nil || stderr.Len() != 0 {
+		return nil, errors.New("synthetic read worker failed")
+	}
+	a.cleanExit.Add(1)
+	if a.loseReply {
+		// Keep the earlier synthetic UNKNOWN marker on the opaque error.
+		// Neither this nor the request digest confirms the worker's decision.
+		return nil, fmt.Errorf("synthetic lost reply sha256:%x %s", sha256.Sum256([]byte(lp.ExecutionUnknown)), digest)
+	}
+	return reply.Bytes(), nil
+}
+
+func (a *readAuthority) check(t *testing.T, record lp.ExecutionRecord, state lp.ExecutionState) string {
+	t.Helper()
+	if a.calls.Load() != 1 || a.cleanExit.Load() != 1 || record.State != state {
+		t.Fatal("expected one clean dispatch and the specified protected state")
+	}
+	binding := record.OperationID + " " + record.RequestDigest
+	response, delivery := "served data", "data"
+	if state == lp.ExecutionFailed {
+		response, delivery = "refused", ""
+	}
+	decision := binding + " " + response + "\n"
+	for name, want := range map[string]string{"dispatch": binding + "\n", "decision": decision, "delivery": delivery} {
+		raw, err := os.ReadFile(filepath.Join(a.dir, name))
+		if err != nil || string(raw) != want {
+			t.Fatalf("wrong synthetic %s ledger", name)
+		}
+	}
+	evidence := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(decision)))
+	if (state == lp.ExecutionUnknown && record.EvidenceDigest != "") ||
+		(state != lp.ExecutionUnknown && record.EvidenceDigest != evidence) {
+		t.Fatal("protected evidence inconsistent with delivery or acknowledgement")
+	}
+	return evidence
 }
 
 func (h *liveProduct) requestO09(t *testing.T, mode string, capability lp.Capability) (int, asbbinding.HTTPResponse) {
