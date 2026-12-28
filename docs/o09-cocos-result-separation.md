@@ -93,11 +93,12 @@ network card or host privileges are needed.
 export GOTOOLCHAIN=local GOPROXY=off GOTELEMETRY=off
 go test -race -count=1 -v ./test/cocos
 go vet -tags cocos_vm ./test/cocos
+(cd integrations/cocos && GOWORK=off go test -race -count=100 -run '^TestSetupDiagnosticID$' ./cmd/agent)
 python3 test/cocos/run.py /path/to/deb-cache
 ```
 
-The first command checks the parser, including a positive transcript in two
-orders and 12 rejected mutations. Only the last command builds and exercises
+The Go controls check the parser with a valid transcript in two
+orders and 17 rejected mutations. Only the Python command builds and exercises
 the three binaries in disposable guests. Do not run the guest test on the
 host. It uses real service socket paths and requires UID 1000 in /fixture.
 The agent uses the nested Makefile with GOWORK=off, which pins the v2
@@ -123,15 +124,28 @@ The guest waits for RunRes and both automatic-download diagnostics before
 writing the worker input and uploading any program. The asynchronous
 ReceivingAlgorithm action can log before InitComputation's deferred
 WithGroup sets the shared handler ID. See `agent/service.go:260–265,462–473,545`,
-`agent/api/logging.go:43–48`, `integrations/cocos/cmd/agent/delivery.go:40–48`
+`agent/api/logging.go:43–48`, `integrations/cocos/cmd/agent/delivery.go:41–62`
 and `integrations/cocos/internal/logger/protohandler.go:109–112`.
-A diagnostic run observed the first message with an empty ID. This is a
-pre-upload association difference. It does not establish disclosure of a
-private result. Both IDs remain mandatory for this strict comparison.
-Five additional controls check either or both missing IDs and concurrent
-output discrepancies. A setup-only diagnosis requires all other fields
-and local mirrors to match. No failed capture receives a passing log
-fingerprint. The harness reports both
-guests, never retries a failed case, and fails the pair if either fails.
-An occasional mismatch remains possible on this build. Do not infer a
-general scheduling guarantee from a passing pair.
+Independent replay at `e20dfef8` found both IDs absent in one guest of
+each pair. Both pairs failed. These messages preceded worker input, so
+the discrepancy alone does not establish private result disclosure.
+
+The standalone agent now binds the computation ID on its synchronous
+`ReceivingAlgorithm/InProgress` notification under the existing diagnostics
+lock. This action follows the service's computation lifetime check and
+precedes both setup messages. The existing middleware binds the same ID
+if it runs first. Startup logs before the action keep their existing
+behavior. This changes no event, authorization rule or queue operation.
+The ID remains a possible link between ordinary logs and lifecycle status.
+
+`TestSetupDiagnosticID` forces each order and a previous binding at the
+handler boundary. It also checks that unrelated events and an empty ID
+cannot select a new group. The previous binding case does not exercise
+a complete VM reset. Neither the fixture nor the change addresses other
+logging during reset or a rejected initialization.
+
+Both IDs remain mandatory. Five additional controls check either or both
+missing IDs and concurrent output discrepancies. A setup-only diagnosis
+requires all other fields and local mirrors to match. No failed capture
+receives a passing log fingerprint. The harness reports both guests, never
+retries a failed case, and fails the pair if either fails.
