@@ -1,0 +1,86 @@
+//go:build linux
+
+// Copyright (c) 2026 ToppyMicroServices OÜ
+// SPDX-License-Identifier: Apache-2.0
+
+package algorithm
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestOutputPipeDeadline(t *testing.T) {
+	for _, name := range []string{"buffered", "open", "unreadable"} {
+		t.Run(name, func(t *testing.T) {
+			var ps outputPipes
+			var dst bytes.Buffer
+			if _, err := ps.attach(&dst); err != nil {
+				t.Fatal(err)
+			}
+			p := ps[0]
+			t.Cleanup(func() { _ = p.child.Close(); _ = p.reader.Close() })
+			if _, err := p.child.WriteString("bounded"); err != nil {
+				t.Fatal(err)
+			}
+			var want error
+			switch name {
+			case "buffered":
+				if err := p.child.Close(); err != nil {
+					t.Fatal(err)
+				}
+			case "open":
+				want = exec.ErrWaitDelay
+			case "unreadable":
+				if err := p.reader.Close(); err != nil {
+					t.Fatal(err)
+				}
+				want = os.ErrClosed
+			}
+			// Force a copy that starts only after the deadline. A hung-up
+			// pipe must return all remaining bytes and EOF, even in this order.
+			p.boundRead(time.Now().Add(-time.Second))
+			go p.copy()
+			select {
+			case err := <-p.done:
+				if !errors.Is(err, want) {
+					t.Fatalf("unexpected copy status: %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("timeout joining output copy")
+			}
+			if want == nil && dst.String() != "bounded" {
+				t.Fatal("incomplete output")
+			}
+		})
+	}
+}
+
+func TestContainedOutputShared(t *testing.T) {
+	var dst bytes.Buffer
+	for _, cmd := range []*exec.Cmd{
+		exec.Command(filepath.Join(t.TempDir(), "missing")),
+		exec.Command("/bin/sh", "-c", "printf 'one'; printf 'two' >&2"),
+	} {
+		cmd.Stdout, cmd.Stderr = &dst, &dst
+		err := StartCommand(cmd)
+		if cmd.Path == "/bin/sh" {
+			if err != nil {
+				t.Fatalf("namespace setup failed: %v", err)
+			}
+			if err := WaitCommand(cmd); err != nil || dst.String() != "onetwo" {
+				t.Fatal("incomplete output or reordered shared stream")
+			}
+		} else if err == nil {
+			t.Fatal("unexpected command result for missing file")
+		}
+		if _, ok := commandOutput.Load(cmd); ok || cmd.Stdout != &dst || cmd.Stderr != &dst {
+			t.Fatal("unexpected command result after cleanup")
+		}
+	}
+}

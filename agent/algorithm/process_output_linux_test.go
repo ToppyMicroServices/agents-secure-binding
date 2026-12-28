@@ -46,6 +46,7 @@ func TestContainedOutput(t *testing.T) {
 		{name: "write", writerErr: sentinel, want: sentinel},
 		{name: "short", short: true, want: io.ErrShortWrite},
 		{name: "nonzero", nonzero: true},
+		{name: "nonzeroAndWrite", nonzero: true, writerErr: sentinel, want: sentinel},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			release := make(chan struct{})
