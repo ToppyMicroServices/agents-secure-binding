@@ -89,3 +89,8 @@ quint test "$spec" --backend=typescript --seed=0x09
 spec="$dir/CocosLifecycle.qnt"
 quint typecheck "$spec"
 quint test "$spec" --backend=typescript --seed=0x09
+
+# Distinguish a closed producer from an unfinished local output copy.
+spec="$dir/CocosOutput.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
