@@ -21,6 +21,8 @@ type capture struct {
 	longest time.Duration
 }
 
+const deadlineReason = "deadline"
+
 const handoff = 20 * time.Second
 
 func (c *capture) collect(until func(*cvms.ClientStreamMessage) bool) string {
@@ -38,13 +40,13 @@ func (c *capture) collect(until func(*cvms.ClientStreamMessage) bool) string {
 				return "overflow"
 			}
 			if !time.Now().Before(deadline) {
-				return "deadline"
+				return deadlineReason
 			}
 			if until(msg) {
 				return ""
 			}
 		case <-timeout.C:
-			return "deadline"
+			return deadlineReason
 		}
 	}
 }
@@ -66,7 +68,7 @@ func (c *capture) waitReady(id string) string {
 		if a.GetStatus() != "Ready" {
 			return false
 		}
-		current = a.ComputationId == id && a.Originator == "agent" && a.EventType == "ConsumingResults"
+		current = a.ComputationId == id && a.Originator == agentKind && a.EventType == "ConsumingResults"
 		return true
 	})
 	if reason != "" {
@@ -92,7 +94,7 @@ func progress(records []*cvms.ClientStreamMessage, id string) string {
 		switch {
 		case a.Originator == "computation-runner" && a.EventType == "AlgorithmRun" && a.Status == "Warning":
 			warning++
-		case a.Originator == "agent" && a.EventType == "Running":
+		case a.Originator == agentKind && a.EventType == "Running":
 			switch a.Status {
 			case "Starting":
 				start++
@@ -112,12 +114,12 @@ func TestReadyHandoff(t *testing.T) {
 	for _, tc := range []struct {
 		name, id, origin, event, reason string
 	}{
-		{"accepted", runID, "agent", "ConsumingResults", ""},
-		{"wrong computation", nextID, "agent", "ConsumingResults", "mismatch"},
+		{"accepted", runID, agentKind, "ConsumingResults", ""},
+		{"wrong computation", nextID, agentKind, "ConsumingResults", "mismatch"},
 		{"wrong producer", runID, runnerKind, "ConsumingResults", "mismatch"},
-		{"wrong state", runID, "agent", "Running", "mismatch"},
-		{"missing", "", "", "", "deadline"},
-		{"excess", runID, "agent", "ConsumingResults", "overflow"},
+		{"wrong state", runID, agentKind, "Running", "mismatch"},
+		{"missing", "", "", "", deadlineReason},
+		{"excess", runID, agentKind, "ConsumingResults", "overflow"},
 		{"closed", "", "", "", "closed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,7 +139,7 @@ func TestReadyHandoff(t *testing.T) {
 				start := time.Now()
 				require.Equal(t, tc.reason, c.waitReady(runID))
 				require.Equal(t, tc.reason == "", c.ready == 1)
-				if tc.reason == "deadline" {
+				if tc.reason == deadlineReason {
 					require.Equal(t, handoff, time.Since(start))
 				}
 			})

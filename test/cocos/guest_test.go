@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -273,7 +274,7 @@ func TestResultBoundary(t *testing.T) {
 	ca := newIssuer(t, "root")
 	cvmsCert := ca.leaf(t, 2, "cvms.test", x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
 	forwarderCert := ca.leaf(t, 3, "forwarder", x509.ExtKeyUsageClientAuth)
-	agentCert := ca.leaf(t, 6, "agent", x509.ExtKeyUsageClientAuth)
+	agentCert := ca.leaf(t, 6, agentKind, x509.ExtKeyUsageClientAuth)
 	ca.leaf(t, 4, "ingress.test", x509.ExtKeyUsageServerAuth)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -306,30 +307,39 @@ func TestResultBoundary(t *testing.T) {
 	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
 		return m.GetAgentLog().GetMessage() == runnerStart
 	})
-	application := start(t, "agents-secure-binding-agent", appEnvironment(addr, "agent"))
+	application := start(t, "agents-secure-binding-agent", appEnvironment(addr, agentKind))
 	send := r.wait(t, agentCert)
 
 	selection, err := os.ReadFile("case")
 	require.NoError(t, err)
-	require.Contains(t, []string{"A", "B", "AB", "BA"}, string(selection))
-	reuse := len(selection) == 2
-	first := job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
+	require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	n := len(selection)
+	c.limit = len(expected(n))
+	current := &job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
 	var ledger []byte
-	actual := first.execute(t, &c, send, selection[0], &ledger, nil)
-	controls, logs, events, denied := 3, 24, 7, 2
-	if reuse {
-		c.stopRun(t, send, runID)
-		checkMarkers(t, runID)
-		nextCA := newIssuer(t, "next-root")
-		nextCA.leaf(t, 2, "second.test", x509.ExtKeyUsageServerAuth)
-		next := job{
-			id: nextID, server: "second.test", root: "next-root", ca: nextCA,
-			cert: nextCA.leaf(t, 3, "second-reader", x509.ExtKeyUsageClientAuth),
+	actual := current.execute(t, &c, send, selection[0], &ledger, nil)
+	ids := []string{runID}
+	for i := 1; i < n; i++ {
+		c.stopRun(t, send, current.id)
+		checkMarkers(t, ids...)
+		serverName, root, reader := "second.test", "next-root", "second-reader"
+		if i > 1 {
+			serverName = fmt.Sprintf("job-%d.test", i+1)
+			root = fmt.Sprintf("root-%d", i+1)
+			reader = fmt.Sprintf("reader-%d", i+1)
 		}
-		actual += next.execute(t, &c, send, selection[1], &ledger, &first)
-		checkMarkers(t, runID, nextID)
-		controls, logs, events, denied = 8, 46, 15, 5
+		nextCA := newIssuer(t, root)
+		nextCA.leaf(t, 2, serverName, x509.ExtKeyUsageServerAuth)
+		next := &job{
+			id: jobID(i), server: serverName, root: root, ca: nextCA,
+			cert: nextCA.leaf(t, 3, reader, x509.ExtKeyUsageClientAuth),
+		}
+		actual += next.execute(t, &c, send, selection[i], &ledger, current)
+		ids = append(ids, next.id)
+		current = next
 	}
+	checkMarkers(t, ids...)
+	controls, logs, events, denied := 3+5*(n-1), 24+22*(n-1), 7+8*(n-1), 2+3*(n-1)
 	application.stop(t)
 	runner.stop(t)
 	if ack != nil {
@@ -350,11 +360,11 @@ func TestResultBoundary(t *testing.T) {
 		n := <-closed
 		streams[n.sender] = n
 	}
-	require.Equal(t, traffic{sender: "agent", control: controls}, streams["agent"])
+	require.Equal(t, traffic{sender: agentKind, control: controls}, streams[agentKind])
 	require.Equal(t, traffic{sender: "forwarder", logs: logs, events: events}, streams["forwarder"])
 	checkLedger(t, ledger)
 	observed := transcript{
-		reuse: reuse, start: begin, end: time.Now(), records: c.records,
+		jobs: n, start: begin, end: time.Now(), records: c.records,
 		agentOut: application.output.Bytes(), agentErr: application.stderr.Bytes(),
 		runnerOut: runner.output.Bytes(), runnerErr: runner.stderr.Bytes(),
 		forwarderOut: forwarder.output.Bytes(), forwarderErr: forwarder.stderr.Bytes(),
@@ -427,7 +437,7 @@ func (j *job) checkRotation(t *testing.T, ctx context.Context, conn *grpc.Client
 	t.Helper()
 	retired := j.connect(t, old)
 	defer retired.Close()
-	req := &health.HealthCheckRequest{Service: "agent"}
+	req := &health.HealthCheckRequest{Service: agentKind}
 	current := func() {
 		res, err := health.NewHealthClient(conn).Check(ctx, req)
 		require.NoError(t, err)
