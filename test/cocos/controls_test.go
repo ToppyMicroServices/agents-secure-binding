@@ -182,13 +182,22 @@ func TestConsecutiveTranscripts(t *testing.T) {
 }
 
 func TestLoadTranscript(t *testing.T) {
-	c := synthetic(t, waveJobs)
-	require.Len(t, c.records, 35*waveJobs-1)
+	checkBatch(t, waveJobs)
+}
+
+func TestEnduranceTranscript(t *testing.T) {
+	checkBatch(t, enduranceJobs)
+}
+
+func checkBatch(t *testing.T, jobs int) {
+	t.Helper()
+	c := synthetic(t, jobs)
+	require.Len(t, c.records, 35*jobs-1)
 	_, err := c.check()
 	require.NoError(t, err)
 	// A real but stale Ready must not stand in for the final job.
 	for _, m := range c.records {
-		if a := m.GetAgentEvent(); a.GetComputationId() == jobID(waveJobs-1) && a.Status == "Ready" {
+		if a := m.GetAgentEvent(); a.GetComputationId() == jobID(jobs-1) && a.Status == "Ready" {
 			a.ComputationId = nextID
 			_, err = c.check()
 			require.Error(t, err)

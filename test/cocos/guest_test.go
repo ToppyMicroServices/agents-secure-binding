@@ -272,11 +272,16 @@ func TestResultBoundary(t *testing.T) {
 
 	selection, err := os.ReadFile("case")
 	require.NoError(t, err)
-	require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	if string(mode) == "endurance" {
+		require.Contains(t, []string{strings.Repeat("AB", enduranceJobs/2), strings.Repeat("BA", enduranceJobs/2)}, string(selection))
+	} else {
+		require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	}
 	n := len(selection)
 	c.limit = len(expected(n))
 	current := &job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
 	var ledger []byte
+	batchStart := time.Now()
 	actual := current.execute(t, &c, send, selection[0], &ledger, nil)
 	ids := []string{runID}
 	for i := 1; i < n; i++ {
@@ -298,6 +303,7 @@ func TestResultBoundary(t *testing.T) {
 		ids = append(ids, next.id)
 		current = next
 	}
+	elapsed := time.Since(batchStart)
 	checkMarkers(t, ids...)
 	controls, logs, events, denied := 3+5*(n-1), 24+22*(n-1), 7+8*(n-1), 2+3*(n-1)
 	application.stop(t)
@@ -334,6 +340,9 @@ func TestResultBoundary(t *testing.T) {
 	// Derive the label from the actual readback. The host checks it
 	// independently against the requested case.
 	require.Equal(t, len(selection), c.ready)
+	if n == enduranceJobs {
+		fmt.Printf("O09 batch_us=%d\n", elapsed.Microseconds())
+	}
 	fmt.Printf("O09 ready=%d max_us=%d\n", c.ready, c.longest.Microseconds())
 	fmt.Printf("O09 guest=%s ledger=%d denied=%d read=%d controls=%d logs=%d events=%d ordinary=%x\n", actual, len(selection), denied, len(selection), controls, logs, events, sha256.Sum256(normalized))
 }
