@@ -183,3 +183,29 @@ quint test formal/quint/CocosLifecycle.qnt --backend=typescript --seed=0x09
 For the two original regressions at the test-only commit use
 `go test -race -count=3 ./agent -run '^TestStop(ReadyBeforeReceiverRuns|JoinsOldDiagnostic)$'`.
 Continue with the VM commands above on the build pinning the repair.
+
+## Longer uninterrupted run (O09-R6)
+
+Freeze at `475abd4e471b9e79dfefac3a15001c738e0cdc7f`. The sustained
+gate measures overlapping processes across waves. Separately require
+one concurrent wave of three guests, each with 448 consecutive jobs
+on the same agent, runner, forwarder and two streams. Alternate A/B,
+B/A and A/B. Use the identical per-operation handoff, shutdown, RPC
+deadlines, isolated workers and transcript checks. No retries, pauses
+between jobs, provider traffic or certificate lifetime extensions.
+
+Require 448 Ready notifications, 448 independent ledger appends,
+448 exact readbacks, 1,343 zero-byte denials, 2,238 control replies,
+9,858 logs and 3,583 events per guest. Verify every rotated identity
+and old marker, the final job and all local copies. Reject substitution
+of a stale Ready for the last job. Require positive overlap, successful
+exit of every process and equal normalized logs. Measure the elapsed
+time of each batch in the guest from before the first request through
+the last result. Report actual durations separately from host emulator
+overlap and the 1,800-second sustained gate. There is no minimum time
+per batch. Keep the new batch within 3,300 seconds plus the existing
+40-second host allowance. A missed bound fails the run.
+
+```sh
+python3 -B test/cocos/run.py "$DEB_CACHE" --endurance
+```
