@@ -14,6 +14,7 @@ import (
 	"time"
 
 	agentlogger "github.com/ToppyMicroServices/agents-secure-binding/integrations/cocos/internal/logger"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/events"
 	logpb "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/log"
@@ -114,5 +115,58 @@ func TestAgentCutoffConcurrentProducers(t *testing.T) {
 	group.Wait()
 	if !ok || !slices.Contains(sender.seen, "Received signal, shutting down...") {
 		t.Fatal("lost shutdown control")
+	}
+}
+
+// Force both orders of the ReceivingAlgorithm action and the logging
+// middleware's successful WithGroup, without relying on goroutine scheduling.
+func TestSetupDiagnosticID(t *testing.T) {
+	const current = "current"
+	for _, tc := range []struct{ name, initial string }{
+		{"action first", ""},
+		{"middleware first", current},
+		{"action first with previous binding", "previous"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newTestOutput(t)
+			logger := slog.New(d)
+			if tc.initial != "" {
+				logger = logger.WithGroup(tc.initial)
+			}
+			next := func() *cvms.ClientStreamMessage {
+				t.Helper()
+				if len(d.queue) != 1 {
+					t.Fatal("expected one diagnostic")
+				}
+				return <-d.queue
+			}
+			log := func(message, id string) {
+				t.Helper()
+				logger.Info(message)
+				got := next().GetAgentLog()
+				if got.GetMessage() != message || got.GetComputationId() != id {
+					t.Errorf("%s has ID %q, want %q", message, got.GetComputationId(), id)
+				}
+			}
+			event := func(id, name, status string) {
+				t.Helper()
+				d.SendEvent(id, name, status, nil)
+				got := next().GetAgentEvent()
+				if got.GetComputationId() != id || got.GetEventType() != name || got.GetStatus() != status {
+					t.Fatal("lifecycle event changed")
+				}
+			}
+			log("before action", tc.initial)
+			event(current, agent.ReceivingAlgorithm.String(), agent.InProgress.String())
+			log("checking if algorithm should be downloaded automatically", current)
+			log("algorithm automatic download not triggered, waiting for direct upload", current)
+			if tc.initial != current {
+				logger = logger.WithGroup(current)
+			}
+			event("other", agent.Running.String(), agent.InProgress.String())
+			event("other", agent.ReceivingAlgorithm.String(), agent.Completed.String())
+			event("", agent.ReceivingAlgorithm.String(), agent.InProgress.String())
+			log("after action", current)
+		})
 	}
 }
