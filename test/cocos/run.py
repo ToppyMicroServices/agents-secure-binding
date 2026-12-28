@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 ToppyMicroServices OÜ
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise two local, successful Cocos jobs in separate NIC-less guests."""
+"""Exercise one or two Cocos computations per guest in two NIC-less guests."""
 import csv
 import hashlib
 import os
@@ -84,7 +84,7 @@ def guest(root, image, label):
                             "LD_LIBRARY_PATH": str(usr / "lib/x86_64-linux-gnu")}, check=True)
     text = result.stdout.decode(errors="replace").replace("\r", "")
     counts = ("ledger=1 denied=2 read=1 controls=3 logs=24 events=7" if len(label) == 1
-              else "ledger=2 denied=5 read=2 controls=8 logs=45 events=15")
+              else "ledger=2 denied=5 read=2 controls=8 logs=46 events=15")
     receipts = re.findall(r"^O09 guest=([AB]+) " + counts + r" ordinary=([0-9a-f]{64})$", text, re.M)
     if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
             or text.count("O09 guest=") != 1

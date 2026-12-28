@@ -47,3 +47,25 @@ changes to protocol v1, authentication, cryptography, persistent reservations
 or the downstream ACL. A bounded lifecycle model concerns local state only.
 Hardware attestation, external subscribers, durable receipt, arbitrary
 worker output, crashes and long-running resource use remain outside this check.
+
+## Reproduction and stop observation
+
+From the repository root, use the pinned, offline Debian cache described in
+[the single-job test](o09-cocos-result-separation.md). Run both modes.
+
+```sh
+go test -race -count=1 ./test/cocos
+python3 test/cocos/run.py "$DEB_CACHE"
+python3 test/cocos/run.py "$DEB_CACHE" --reuse
+```
+
+The first two-job expectation counted 45 logs. The original agent also emits
+one first-ID `ERROR` with text `context canceled` when StopComputation cancels
+the state machine (agent/service.go lines 211–215 and 321–325). Both original
+orders produced this diagnostic before the second start failed. Require it
+and its mirrors, including the first ID. This is distinct from an error
+closing the fixture's control stream. Each two-job guest must deliver
+46 logs, 15 events and 8 control responses. Require both private results,
+five zero-byte denials and both ledger entries. Require current health
+before and after the old client reports Unavailable. That transport status
+alone does not identify a TLS failure reason.

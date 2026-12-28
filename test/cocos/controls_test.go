@@ -127,7 +127,7 @@ func TestUnboundSetupID(t *testing.T) {
 
 func TestConsecutiveTranscripts(t *testing.T) {
 	c := synthetic(t, true)
-	require.Len(t, c.records, 68)
+	require.Len(t, c.records, 69)
 	good, err := c.check()
 	require.NoError(t, err)
 	require.Contains(t, string(good), nextID)
@@ -136,6 +136,13 @@ func TestConsecutiveTranscripts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, good, reversed)
 	for name, change := range map[string]func(*cvms.ClientStreamMessage) bool{
+		"wrong cancellation ID": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetAgentLog(); x.GetMessage() == "context canceled" {
+				x.ComputationId = nextID
+				return true
+			}
+			return false
+		},
 		"stop error": func(m *cvms.ClientStreamMessage) bool {
 			if x := m.GetStopComputationRes(); x != nil {
 				x.Message = "not stopped"

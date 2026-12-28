@@ -63,6 +63,7 @@ func expected(reuse bool) []entry {
 	last := runID
 	if reuse {
 		want = append(want,
+			entry{"agent", runID, "ERROR", "context canceled"},
 			entry{"agent", runID, "INFO", stopPrefix + "<elapsed>" + elapsedSuffix},
 			entry{"agent", "", "INFO", "ingress-proxy stopped"},
 			entry{"agent", "", "DEBUG", methodState},
@@ -114,7 +115,7 @@ func jobRecords(id string) []entry {
 }
 
 // Match local JSON and the stderr mirror to the received log BEFORE
-// normalizing the two duration slots. Keep the ID even for pre-run notices.
+// normalizing the duration slots. Keep the ID even for pre-run notices.
 type copies struct{ out, err []string }
 
 func compact(raw []byte) string {

@@ -256,7 +256,7 @@ func (c *capture) wait(t *testing.T, until func(*cvms.ClientStreamMessage) bool)
 		select {
 		case msg := <-c.input:
 			c.records = append(c.records, msg)
-			require.LessOrEqual(t, len(c.records), 68)
+			require.LessOrEqual(t, len(c.records), 69)
 			if until(msg) {
 				return
 			}
@@ -339,7 +339,7 @@ func TestResultBoundary(t *testing.T) {
 		}
 		actual += next.execute(t, &c, send, selection[1], &ledger, &first)
 		checkMarkers(t, runID, nextID)
-		controls, logs, events, denied = 8, 45, 15, 5
+		controls, logs, events, denied = 8, 46, 15, 5
 	}
 	application.stop(t)
 	runner.stop(t)
@@ -418,7 +418,9 @@ type job struct {
 func (j *job) connect(t *testing.T, cert tls.Certificate) *grpc.ClientConn {
 	t.Helper()
 	conn, err := grpc.NewClient("127.0.0.1:7002", grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
-		MinVersion: tls.VersionTLS13, ServerName: j.server, RootCAs: j.ca.roots, Certificates: []tls.Certificate{cert},
+		MinVersion: tls.VersionTLS13, ServerName: j.server, RootCAs: j.ca.roots,
+		// Present the chosen identity even if the server requests a different CA.
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &cert, nil },
 	})))
 	require.NoError(t, err)
 	return conn
@@ -431,11 +433,15 @@ func (j *job) checkRotation(t *testing.T, ctx context.Context, conn *grpc.Client
 	retired := j.connect(t, old)
 	defer retired.Close()
 	req := &health.HealthCheckRequest{Service: "agent"}
+	current := func() {
+		res, err := health.NewHealthClient(conn).Check(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, health.HealthCheckResponse_SERVING, res.Status)
+	}
+	current()
 	_, err := health.NewHealthClient(retired).Check(ctx, req)
 	require.Equal(t, codes.Unavailable, status.Code(err))
-	res, err := health.NewHealthClient(conn).Check(ctx, req)
-	require.NoError(t, err)
-	require.Equal(t, health.HealthCheckResponse_SERVING, res.Status)
+	current()
 }
 
 func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label byte, ledger *[]byte, previous *job) string {
@@ -451,8 +457,6 @@ func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label b
 	}
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_RunReq{RunReq: manifest}}))
 	// Observe both setup diagnostics before providing any result input.
-	// The asynchronous action can run before the logger gets the run ID.
-	// Preserve that discrepancy as a failure of the full transcript.
 	var accepted, checked, waiting bool
 	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
 		if res := m.GetRunRes(); res != nil {
