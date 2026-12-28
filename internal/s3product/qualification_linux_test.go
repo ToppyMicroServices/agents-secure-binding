@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -327,6 +328,8 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 	}
 	// The original journal remains untouched. Only a fresh, stopped copy
 	// receives a synthetic terminal result for each readback exercise.
+	var captures []map[string]string
+	var previousInvocation string
 	checkO09RetainedResults(t, h, capability, func(check func()) {
 		if err := os.WriteFile("/etc/asb-s3/config.json", liveJSON(t, h.config), 0o600); err != nil {
 			t.Fatal(err)
@@ -337,10 +340,41 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 		systemctl(t, "start", "asb-s3.service")
 		waitProduct(t, h)
 		w := serviceInvocation(t)
+		invocation := strings.TrimPrefix(w[len(w)-1], "_SYSTEMD_INVOCATION_ID=")
+		if len(captures) > 0 && !differentInvocation(previousInvocation, invocation) {
+			t.Fatal("paired samples reused an invocation")
+		}
+		previousInvocation = invocation
+		account, err := user.Lookup("asb-s3")
+		if err != nil {
+			t.Fatal("service identity unavailable")
+		}
+		group, err := user.LookupGroup("asb-s3")
+		if err != nil {
+			t.Fatal("service group unavailable")
+		}
+		identity := journalIdentity{invocation, systemctl(t, "show", "asb-s3.service", "--property=MainPID", "--value"), account.Uid, group.Gid}
 		check()
 		systemctl(t, "stop", "asb-s3.service")
 		w.checkStopped(t, "shutdown/draining")
+		// Request every field. Two entries suffice to detect overflow of
+		// the expected single shutdown record. Do not print journal bytes.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "journalctl", append(w, "--output=json", "--lines=2")...)
+		raw, err := captureJournalEnvelope(cmd, cancel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envelope, ok := journalEnvelope(raw, identity)
+		if !ok {
+			t.Fatal("journal envelope outside frozen policy")
+		}
+		captures = append(captures, envelope)
 	})
+	if len(captures) != 2 || !maps.Equal(captures[0], captures[1]) {
+		t.Fatal("paired journal envelope mismatch")
+	}
 	t.Log("O09 namespaced journal matched both retained outcomes")
 	t.Logf("systemd_drain_ms=%d enabled=true authenticated_asb=true emergency_fenced=true private_tmp_cleaned=true projector_renewed=true uncertain_records=3", drain.Milliseconds())
 }
