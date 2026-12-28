@@ -16,12 +16,17 @@ import (
 
 type heldOutput struct {
 	release  <-chan struct{}
+	entered  chan<- struct{}
 	got      bytes.Buffer
 	writeErr error
 	short    bool
 }
 
 func (w *heldOutput) Write(p []byte) (int, error) {
+	select {
+	case w.entered <- struct{}{}:
+	default:
+	}
 	<-w.release
 	if w.writeErr != nil {
 		return 0, w.writeErr

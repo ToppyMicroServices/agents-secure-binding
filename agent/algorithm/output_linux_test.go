@@ -8,9 +8,12 @@ package algorithm
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -82,5 +85,101 @@ func TestContainedOutputShared(t *testing.T) {
 		if _, ok := commandOutput.Load(cmd); ok || cmd.Stdout != &dst || cmd.Stderr != &dst {
 			t.Fatal("unexpected command result after cleanup")
 		}
+	}
+}
+
+func TestOutputPipePendingRead(t *testing.T) {
+	var ps outputPipes
+	entered := make(chan struct{}, 1)
+	open := make(chan struct{})
+	close(open)
+	dst := &heldOutput{entered: entered, release: open}
+	if _, err := ps.attach(dst); err != nil {
+		t.Fatal(err)
+	}
+	p := ps[0]
+	t.Cleanup(func() { _ = p.child.Close(); _ = p.reader.Close() })
+	go p.copy()
+	if _, err := p.child.WriteString("one"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout entering writer")
+	}
+	// Keep the producer open with no more bytes after the first chunk.
+	done := make(chan error, 1)
+	go func() { done <- ps.wait(time.Second, nil) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, exec.ErrWaitDelay) || dst.got.String() != "one" {
+			t.Fatal("unexpected pipe delay result")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout on open descriptor")
+	}
+}
+
+func TestContainedOutputStop(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	diag := &heldOutput{entered: entered, release: release}
+	cmd := exec.Command("/bin/sh", "-c", "printf 'notice' >&2; exec sleep 30")
+	cmd.Stderr = diag
+	if err := StartCommand(cmd); err != nil {
+		t.Fatalf("namespace setup failed: %v", err)
+	}
+	defer func() { _ = StopCommand(cmd) }()
+	done := make(chan error, 1)
+	go func() { done <- WaitCommand(cmd) }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout entering writer")
+	}
+	if err := StopCommand(cmd); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		t.Fatal("early completion during stopped worker output")
+	case <-time.After(1200 * time.Millisecond):
+	}
+	resume()
+	select {
+	case err := <-done:
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL || diag.got.String() != "notice" {
+			t.Fatal("unexpected command result after stop")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout joining stopped worker output")
+	}
+}
+
+func TestContainedOutputRejected(t *testing.T) {
+	// More than one copy buffer. A rejected write must close the reader
+	// even before the producer exits, or the producer can never finish.
+	release := make(chan struct{})
+	close(release)
+	cmd := exec.Command("/bin/sh", "-c", "exec head -c 262144 /dev/zero")
+	entered := make(chan struct{}, 1)
+	cmd.Stdout = &heldOutput{entered: entered, release: release, writeErr: io.ErrClosedPipe}
+	if err := StartCommand(cmd); err != nil {
+		t.Fatalf("namespace setup failed: %v", err)
+	}
+	defer func() { _ = StopCommand(cmd) }()
+	done := make(chan error, 1)
+	go func() { done <- WaitCommand(cmd) }()
+	select {
+	case err := <-done:
+		if err == nil || len(entered) != 1 {
+			t.Fatal("lost write error while worker was producing output")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout joining failed writer")
 	}
 }
