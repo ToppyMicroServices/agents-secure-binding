@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 ToppyMicroServices OÜ
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise two local, successful Cocos jobs in separate NIC-less guests."""
+"""Exercise one or two Cocos computations per guest in two NIC-less guests."""
 import csv
 import hashlib
 import os
@@ -83,7 +83,9 @@ def guest(root, image, label):
                             stderr=subprocess.STDOUT, env={"PATH": "/usr/bin:/bin",
                             "LD_LIBRARY_PATH": str(usr / "lib/x86_64-linux-gnu")}, check=True)
     text = result.stdout.decode(errors="replace").replace("\r", "")
-    receipts = re.findall(r"^O09 guest=(.) ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary=([0-9a-f]{64})$", text, re.M)
+    counts = ("ledger=1 denied=2 read=1 controls=3 logs=24 events=7" if len(label) == 1
+              else "ledger=2 denied=5 read=2 controls=8 logs=46 events=15")
+    receipts = re.findall(r"^O09 guest=([AB]+) " + counts + r" ordinary=([0-9a-f]{64})$", text, re.M)
     if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
             or text.count("O09 guest=") != 1
             or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
@@ -92,23 +94,24 @@ def guest(root, image, label):
         reasons = re.findall(r"only unbound setup IDs at records \[(?:15|16|15 16)\]|"
                              r"missing or changed record [0-9]{1,2}|"
                              r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
-                             r"extra or changed envelope field|record count", text)
+                             r"extra or changed envelope field|record count|single-use ingress reused", text)
         print("failed guest", label, sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
         return None
-    print(f"guest {label}: ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary={receipts[0][1]}", flush=True)
+    print(f"guest {label}: {counts} ordinary={receipts[0][1]}", flush=True)
     return receipts[0][1]
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or Path.cwd() != here.parents[1]:
-        sys.exit("Run python3 test/cocos/run.py DEB_CACHE at the repository root")
+    reuse = sys.argv[2:] == ["--reuse"]
+    if (len(sys.argv) != 2 and not reuse) or Path.cwd() != here.parents[1]:
+        sys.exit("Run python3 test/cocos/run.py DEB_CACHE [--reuse] at the repository root")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tools = prepare(Path(sys.argv[1]).resolve(), work)
         os.umask(0o022)
         build(tools, work / "image")
-        left = guest(tools, work / "image", "A")
-        right = guest(tools, work / "image", "B")
+        left = guest(tools, work / "image", "AB" if reuse else "A")
+        right = guest(tools, work / "image", "BA" if reuse else "B")
         if left is None or right is None:
             sys.exit("guest checks failed or missing")
         if left != right:

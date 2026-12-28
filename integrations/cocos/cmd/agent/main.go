@@ -191,7 +191,9 @@ func main() {
 		exitCode = 1
 		return
 	}
-	ingressProxy := ingress.NewProxyServer(logger, backendURL, certProvider)
+	ingressProxy := &computationIngress{newProxy: func() ingress.ProxyServer {
+		return ingress.NewProxyServer(logger, backendURL, certProvider)
+	}}
 
 	pc, err := cvmsClient.Process(ctx)
 	if err != nil {

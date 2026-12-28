@@ -20,15 +20,22 @@ import (
 // Exercise the checker without a VM. These are parser controls only.
 func control(t *testing.T, unbound ...int) transcript {
 	t.Helper()
+	return synthetic(t, false, unbound...)
+}
+
+func synthetic(t *testing.T, reuse bool, unbound ...int) transcript {
+	t.Helper()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	stamp := timestamppb.New(now)
-	c := transcript{start: now.Add(-time.Second), end: now.Add(time.Second)}
-	for i, v := range expected() {
+	c := transcript{reuse: reuse, start: now.Add(-time.Second), end: now.Add(time.Second)}
+	for i, v := range expected(reuse) {
 		if slices.Contains(unbound, i) {
 			v.ID = ""
 		}
 		m := &cvms.ClientStreamMessage{}
 		switch v.Kind {
+		case "stop":
+			m.Message = &cvms.ClientStreamMessage_StopComputationRes{StopComputationRes: &cvms.StopComputationResponse{ComputationId: v.ID}}
 		case "run":
 			m.Message = &cvms.ClientStreamMessage_RunRes{RunRes: &cvms.RunResponse{ComputationId: v.ID}}
 		case "state":
@@ -116,4 +123,60 @@ func TestUnboundSetupID(t *testing.T) {
 		_, err := x.check()
 		require.EqualError(t, err, "forwarder stdout/stderr mismatch")
 	})
+}
+
+func TestConsecutiveTranscripts(t *testing.T) {
+	c := synthetic(t, true)
+	require.Len(t, c.records, 69)
+	good, err := c.check()
+	require.NoError(t, err)
+	require.Contains(t, string(good), nextID)
+	slices.Reverse(c.records)
+	reversed, err := c.check()
+	require.NoError(t, err)
+	require.Equal(t, good, reversed)
+	for name, change := range map[string]func(*cvms.ClientStreamMessage) bool{
+		"wrong cancellation ID": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetAgentLog(); x.GetMessage() == "context canceled" {
+				x.ComputationId = nextID
+				return true
+			}
+			return false
+		},
+		"stop error": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetStopComputationRes(); x != nil {
+				x.Message = "not stopped"
+				return true
+			}
+			return false
+		},
+		"wrong job": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetAgentEvent(); x.GetComputationId() == nextID {
+				x.ComputationId = runID
+				return true
+			}
+			return false
+		},
+		"stale setup ID": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetAgentLog(); x.GetComputationId() == nextID && x.Message == checkSource {
+				x.ComputationId = runID
+				return true
+			}
+			return false
+		},
+		"second result": func(m *cvms.ClientStreamMessage) bool {
+			if x := m.GetAgentLog(); x.GetComputationId() == nextID && x.Message == methodResult {
+				x.Message = valueB
+				return true
+			}
+			return false
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := synthetic(t, true)
+			require.True(t, slices.ContainsFunc(x.records, change))
+			_, err := x.check()
+			require.Error(t, err)
+		})
+	}
 }

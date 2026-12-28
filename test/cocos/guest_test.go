@@ -23,6 +23,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"testing"
 	"time"
@@ -35,12 +36,13 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	health "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
 
-// Both cases run this exact program once in separate ephemeral guests.
+// Each run appends to a ledger outside the results directory.
 const program = `#!/bin/sh
 set -eu
 read -r value < choice
@@ -138,7 +140,7 @@ func (o *observer) RecvMsg(dst any) error {
 		o.observed.logs++
 	case msg.GetAgentEvent() != nil:
 		o.observed.events++
-	case msg.GetRunRes() != nil || msg.GetAgentStateRes() != nil:
+	case msg.GetRunRes() != nil || msg.GetAgentStateRes() != nil || msg.GetStopComputationRes() != nil:
 		o.observed.control++
 	default:
 		o.observed.other++
@@ -212,17 +214,17 @@ func identity(t *testing.T) ([]byte, ed25519.PrivateKey) {
 	return der, priv
 }
 
-func request(ctx context.Context, key ed25519.PrivateKey, role auth.UserRole, method string) context.Context {
+func request(ctx context.Context, id string, key ed25519.PrivateKey, role auth.UserRole, method string) context.Context {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	nonce := rand.Text()
-	payload := auth.SignaturePayload(instance, runID, role, method, now, nonce)
+	payload := auth.SignaturePayload(instance, id, role, method, now, nonce)
 	return metadata.AppendToOutgoingContext(ctx,
 		auth.SignatureMetadataKey, base64.StdEncoding.EncodeToString(ed25519.Sign(key, payload)),
 		auth.SignatureTimestampMetadataKey, now, auth.SignatureNonceMetadataKey, nonce)
 }
 
-func readResult(ctx context.Context, client agent.AgentServiceClient, key ed25519.PrivateKey) ([]byte, error) {
-	stream, err := client.Result(request(ctx, key, auth.ConsumerRole, agent.AgentService_Result_FullMethodName), &agent.ResultRequest{})
+func readResult(ctx context.Context, client agent.AgentServiceClient, id string, key ed25519.PrivateKey) ([]byte, error) {
+	stream, err := client.Result(request(ctx, id, key, auth.ConsumerRole, agent.AgentService_Result_FullMethodName), &agent.ResultRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +256,7 @@ func (c *capture) wait(t *testing.T, until func(*cvms.ClientStreamMessage) bool)
 		select {
 		case msg := <-c.input:
 			c.records = append(c.records, msg)
-			require.LessOrEqual(t, len(c.records), 34)
+			require.LessOrEqual(t, len(c.records), 69)
 			if until(msg) {
 				return
 			}
@@ -264,13 +266,14 @@ func (c *capture) wait(t *testing.T, until func(*cvms.ClientStreamMessage) bool)
 	}
 }
 
-func (c *capture) state(t *testing.T, send transport.SendFunc, want string) {
+func (c *capture) state(t *testing.T, send transport.SendFunc, id, want string) {
 	t.Helper()
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_AgentStateReq{
-		AgentStateReq: &cvms.AgentStateReq{Id: runID},
+		AgentStateReq: &cvms.AgentStateReq{Id: id},
 	}}))
 	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
 		if state := m.GetAgentStateRes(); state != nil {
+			require.Equal(t, id, state.Id)
 			require.Equal(t, want, state.State)
 			return true
 		}
@@ -317,88 +320,27 @@ func TestResultBoundary(t *testing.T) {
 	application := start(t, "agents-secure-binding-agent", appEnvironment(addr, "agent"))
 	send := r.wait(t, agentCert)
 
-	provider, pkey := identity(t)
-	consumer, ckey := identity(t)
-	digest := agent.AlgorithmCommitment("bin", nil, []byte(program), nil)
-	manifest := &cvms.ComputationRunReq{
-		Id: runID, Name: "synthetic",
-		Algorithm:       &cvms.Algorithm{AlgoType: "bin", UserKey: provider, Hash: digest[:]},
-		ResultConsumers: []*cvms.ResultConsumer{{UserKey: consumer}},
-		AgentConfig:     &cvms.AgentConfig{CertFile: "ingress.test.pem", KeyFile: "ingress.test.key", ClientCaFile: "root.pem"},
-	}
-	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_RunReq{RunReq: manifest}}))
-	// Observe both setup diagnostics before providing any result input.
-	// The asynchronous action can run before the logger gets the run ID.
-	// Preserve that discrepancy as a failure of the full transcript.
-	var accepted, checked, waiting bool
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
-		accepted = accepted || m.GetRunRes() != nil
-		switch m.GetAgentLog().GetMessage() {
-		case checkSource:
-			checked = true
-		case waitForUpload:
-			waiting = true
-		}
-		return accepted && checked && waiting
-	})
 	selection, err := os.ReadFile("case")
 	require.NoError(t, err)
-	require.Contains(t, []string{"A", "B"}, string(selection))
-	marker := []byte(valueA)
-	if string(selection) == "B" {
-		marker = []byte(valueB)
+	require.Contains(t, []string{"A", "B", "AB", "BA"}, string(selection))
+	reuse := len(selection) == 2
+	first := job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
+	var ledger []byte
+	actual := first.execute(t, &c, send, selection[0], &ledger, nil)
+	controls, logs, events, denied := 3, 24, 7, 2
+	if reuse {
+		c.stopRun(t, send, runID)
+		checkMarkers(t, runID)
+		nextCA := newIssuer(t, "next-root")
+		nextCA.leaf(t, 2, "second.test", x509.ExtKeyUsageServerAuth)
+		next := job{
+			id: nextID, server: "second.test", root: "next-root", ca: nextCA,
+			cert: nextCA.leaf(t, 3, "second-reader", x509.ExtKeyUsageClientAuth),
+		}
+		actual += next.execute(t, &c, send, selection[1], &ledger, &first)
+		checkMarkers(t, runID, nextID)
+		controls, logs, events, denied = 8, 46, 15, 5
 	}
-	choice := append(bytes.Clone(marker), '\n')
-	require.NoError(t, os.WriteFile("choice", choice, 0o600))
-
-	// One fixture identity operates the selected CVMS peer and connects
-	// through ingress. Only the per-RPC proof changes between readers.
-	conn, err := grpc.NewClient("127.0.0.1:7002", grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
-		MinVersion: tls.VersionTLS13, ServerName: "ingress.test", RootCAs: ca.roots, Certificates: []tls.Certificate{cvmsCert},
-	})))
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
-	client := agent.NewAgentServiceClient(conn)
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
-	defer cancel()
-	upload, err := client.Algo(request(ctx, pkey, auth.AlgorithmProviderRole, agent.AgentService_Algo_FullMethodName))
-	require.NoError(t, err)
-	require.NoError(t, upload.Send(&agent.AlgoRequest{Algorithm: []byte(program)}))
-	_, err = upload.CloseAndRecv()
-	require.NoError(t, err)
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetStatus() == "Ready" })
-	checkLedger := func() {
-		b, err := os.ReadFile("ledger")
-		require.NoError(t, err)
-		require.True(t, bytes.Equal(b, choice), "worker ledger mismatch")
-	}
-	checkLedger()
-	peerKey := cvmsCert.PrivateKey.(ed25519.PrivateKey)
-	require.False(t, peerKey.Equal(ckey) || pkey.Equal(ckey) || peerKey.Equal(pkey))
-	for _, key := range []ed25519.PrivateKey{peerKey, pkey} {
-		data, err := readResult(ctx, client, key)
-		require.Equal(t, codes.Unauthenticated, status.Code(err))
-		require.Zero(t, len(data))
-	}
-	c.state(t, send, "ConsumingResults")
-	for _, m := range c.records {
-		require.NotEqual(t, "Complete", m.GetAgentEvent().GetEventType())
-		require.NotEqual(t, methodResult, m.GetAgentLog().GetMessage())
-	}
-	data, err := readResult(ctx, client, ckey)
-	require.NoError(t, err)
-	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	require.NoError(t, err)
-	require.Len(t, archive.File, 1)
-	require.Equal(t, "value", archive.File[0].Name)
-	file, err := archive.File[0].Open()
-	require.NoError(t, err)
-	actual, err := io.ReadAll(io.LimitReader(file, 1024))
-	require.NoError(t, err)
-	require.NoError(t, file.Close())
-	require.True(t, bytes.Equal(actual, marker), "wrong private result")
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetEventType() == "Complete" })
-	c.state(t, send, "Complete")
 	application.stop(t)
 	runner.stop(t)
 	forwarder.stop(t)
@@ -415,11 +357,11 @@ func TestResultBoundary(t *testing.T) {
 		n := <-closed
 		streams[n.sender] = n
 	}
-	require.Equal(t, traffic{sender: "agent", control: 3}, streams["agent"])
-	require.Equal(t, traffic{sender: "forwarder", logs: 24, events: 7}, streams["forwarder"])
-	checkLedger()
+	require.Equal(t, traffic{sender: "agent", control: controls}, streams["agent"])
+	require.Equal(t, traffic{sender: "forwarder", logs: logs, events: events}, streams["forwarder"])
+	checkLedger(t, ledger)
 	observed := transcript{
-		start: begin, end: time.Now(), records: c.records,
+		reuse: reuse, start: begin, end: time.Now(), records: c.records,
 		agentOut: application.output.Bytes(), agentErr: application.stderr.Bytes(),
 		runnerOut: runner.output.Bytes(), runnerErr: runner.stderr.Bytes(),
 		forwarderOut: forwarder.output.Bytes(), forwarderErr: forwarder.stderr.Bytes(),
@@ -428,9 +370,168 @@ func TestResultBoundary(t *testing.T) {
 	require.NoError(t, err)
 	// Derive the label from the actual readback. The host checks it
 	// independently against the requested case.
-	label := "A"
-	if string(actual) == valueB {
-		label = "B"
+	fmt.Printf("O09 guest=%s ledger=%d denied=%d read=%d controls=%d logs=%d events=%d ordinary=%x\n", actual, len(selection), denied, len(selection), controls, logs, events, sha256.Sum256(normalized))
+}
+
+func checkLedger(t *testing.T, want []byte) {
+	t.Helper()
+	b, err := os.ReadFile("ledger")
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(b, want), "worker ledger mismatch")
+}
+
+func checkMarkers(t *testing.T, ids ...string) {
+	t.Helper()
+	const store = "/var/lib/agents-secure-binding/agent"
+	markers, err := filepath.Glob(store + "/run-id-*")
+	require.NoError(t, err)
+	require.Len(t, markers, len(ids))
+	for _, id := range ids {
+		hash := sha256.Sum256([]byte(fmt.Sprintf("%d:%s%d:%s", len(instance), instance, len(id), id)))
+		require.Contains(t, markers, fmt.Sprintf("%s/run-id-%x", store, hash))
 	}
-	fmt.Printf("O09 guest=%s ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary=%x\n", label, sha256.Sum256(normalized))
+}
+
+func (c *capture) stopRun(t *testing.T, send transport.SendFunc, id string) {
+	t.Helper()
+	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_StopComputation{
+		StopComputation: &cvms.StopComputation{ComputationId: id},
+	}}))
+	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
+		if res := m.GetStopComputationRes(); res != nil {
+			require.Equal(t, id, res.ComputationId)
+			require.Empty(t, res.Message)
+			return true
+		}
+		return false
+	})
+	c.state(t, send, id, "ReceivingManifest")
+}
+
+type job struct {
+	id, server, root string
+	ca               issuer
+	cert             tls.Certificate
+	consumer         ed25519.PrivateKey
+}
+
+func (j *job) connect(t *testing.T, cert tls.Certificate) *grpc.ClientConn {
+	t.Helper()
+	conn, err := grpc.NewClient("127.0.0.1:7002", grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
+		MinVersion: tls.VersionTLS13, ServerName: j.server, RootCAs: j.ca.roots,
+		// Present the chosen identity even if the server requests a different CA.
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &cert, nil },
+	})))
+	require.NoError(t, err)
+	return conn
+}
+
+// Use the new server's root and name on both channels. Only the client
+// identity changes. Also check the active channel to exclude a dead listener.
+func (j *job) checkRotation(t *testing.T, ctx context.Context, conn *grpc.ClientConn, old tls.Certificate) {
+	t.Helper()
+	retired := j.connect(t, old)
+	defer retired.Close()
+	req := &health.HealthCheckRequest{Service: "agent"}
+	current := func() {
+		res, err := health.NewHealthClient(conn).Check(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, health.HealthCheckResponse_SERVING, res.Status)
+	}
+	current()
+	_, err := health.NewHealthClient(retired).Check(ctx, req)
+	require.Equal(t, codes.Unavailable, status.Code(err))
+	current()
+}
+
+func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label byte, ledger *[]byte, previous *job) string {
+	firstRecord := len(c.records)
+	provider, pkey := identity(t)
+	consumer, ckey := identity(t)
+	digest := agent.AlgorithmCommitment("bin", nil, []byte(program), nil)
+	manifest := &cvms.ComputationRunReq{
+		Id: j.id, Name: "synthetic",
+		Algorithm:       &cvms.Algorithm{AlgoType: "bin", UserKey: provider, Hash: digest[:]},
+		ResultConsumers: []*cvms.ResultConsumer{{UserKey: consumer}},
+		AgentConfig:     &cvms.AgentConfig{CertFile: j.server + ".pem", KeyFile: j.server + ".key", ClientCaFile: j.root + ".pem"},
+	}
+	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_RunReq{RunReq: manifest}}))
+	// Observe both setup diagnostics before providing any result input.
+	var accepted, checked, waiting bool
+	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
+		if res := m.GetRunRes(); res != nil {
+			require.Equal(t, j.id, res.ComputationId)
+			if res.Error == "failed to start ingress proxy: proxy server already started" {
+				t.Fatal("single-use ingress reused")
+			}
+			require.Empty(t, res.Error)
+			accepted = true
+		}
+		switch m.GetAgentLog().GetMessage() {
+		case checkSource:
+			checked = true
+		case waitForUpload:
+			waiting = true
+		}
+		return accepted && checked && waiting
+	})
+	marker := []byte(valueA)
+	if label == 'B' {
+		marker = []byte(valueB)
+	}
+	choice := append(bytes.Clone(marker), '\n')
+	require.NoError(t, os.WriteFile("choice", choice, 0o600))
+
+	conn := j.connect(t, j.cert)
+	defer conn.Close()
+	client := agent.NewAgentServiceClient(conn)
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
+	defer cancel()
+	if previous != nil {
+		j.checkRotation(t, ctx, conn, previous.cert)
+	}
+	upload, err := client.Algo(request(ctx, j.id, pkey, auth.AlgorithmProviderRole, agent.AgentService_Algo_FullMethodName))
+	require.NoError(t, err)
+	require.NoError(t, upload.Send(&agent.AlgoRequest{Algorithm: []byte(program)}))
+	_, err = upload.CloseAndRecv()
+	require.NoError(t, err)
+	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetStatus() == "Ready" })
+	*ledger = append(*ledger, choice...)
+	checkLedger(t, *ledger)
+	j.consumer = ckey
+	peerKey := j.cert.PrivateKey.(ed25519.PrivateKey)
+	require.False(t, peerKey.Equal(ckey) || pkey.Equal(ckey) || peerKey.Equal(pkey))
+	denied := []ed25519.PrivateKey{peerKey, pkey}
+	if previous != nil {
+		denied = append(denied, previous.consumer)
+	}
+	for _, key := range denied {
+		data, err := readResult(ctx, client, j.id, key)
+		require.Equal(t, codes.Unauthenticated, status.Code(err))
+		require.Zero(t, len(data))
+	}
+	c.state(t, send, j.id, "ConsumingResults")
+	for _, m := range c.records[firstRecord:] {
+		require.NotEqual(t, "Complete", m.GetAgentEvent().GetEventType())
+		require.NotEqual(t, methodResult, m.GetAgentLog().GetMessage())
+	}
+	data, err := readResult(ctx, client, j.id, ckey)
+	require.NoError(t, err)
+	archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	require.NoError(t, err)
+	require.Len(t, archive.File, 1)
+	require.Equal(t, "value", archive.File[0].Name)
+	file, err := archive.File[0].Open()
+	require.NoError(t, err)
+	actual, err := io.ReadAll(io.LimitReader(file, 1024))
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	require.True(t, bytes.Equal(actual, marker), "wrong private result")
+	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetEventType() == "Complete" })
+	c.state(t, send, j.id, "Complete")
+	checkLedger(t, *ledger)
+	if string(actual) == valueB {
+		return "B"
+	}
+	return "A"
 }

@@ -74,3 +74,8 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'seen.released == Set(1, 2)'
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'now == 1 and phase.get(1) == "running" and seen.submitted == Set(1, 2) and seen.released == Set(2)'
+
+# Explicitly close the finite two-computation lifecycle under every input.
+spec="$dir/CocosIngress.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
