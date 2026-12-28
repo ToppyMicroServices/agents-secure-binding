@@ -190,7 +190,8 @@ func (s *RunnerService) Run(ctx context.Context, req *pb.RunRequest) (*pb.RunRes
 		return nil, err
 	}
 	if err := runErr; err != nil {
-		s.logger.Error("computation failed", "error", err)
+		// The private runner reply below carries the error details.
+		s.logger.Error("computation failed")
 		return &pb.RunResponse{
 			ComputationId: req.ComputationId,
 			Error:         err.Error(),

@@ -43,6 +43,11 @@ type httpFixture struct {
 
 func newHTTPFixture(t *testing.T, configure func(*fixture, *HTTPConfig)) *httpFixture {
 	t.Helper()
+	return newHTTPFixtureWithLog(t, io.Discard, configure)
+}
+
+func newHTTPFixtureWithLog(t *testing.T, out io.Writer, configure func(*fixture, *HTTPConfig)) *httpFixture {
+	t.Helper()
 	f := newFixture(t)
 	config := HTTPConfig{Service: f.service}
 	if configure != nil {
@@ -86,7 +91,7 @@ func newHTTPFixture(t *testing.T, configure func(*fixture, *HTTPConfig)) *httpFi
 	serverCert := makeCertificate(2, x509.ExtKeyUsageServerAuth)
 	clientCert := makeCertificate(3, x509.ExtKeyUsageClientAuth)
 	server := httptest.NewUnstartedServer(handler)
-	server.Config.ErrorLog = log.New(io.Discard, "", 0)
+	server.Config.ErrorLog = log.New(out, "", 0)
 	server.TLS = &tls.Config{MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13, Certificates: []tls.Certificate{serverCert}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert}
 	server.StartTLS()
 	t.Cleanup(server.Close)

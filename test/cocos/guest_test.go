@@ -15,7 +15,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -38,7 +37,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	health "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
@@ -207,44 +205,6 @@ func (c *child) stop(t *testing.T) {
 	}
 }
 
-func identity(t *testing.T) ([]byte, ed25519.PrivateKey) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	require.NoError(t, err)
-	return der, priv
-}
-
-func request(ctx context.Context, id string, key ed25519.PrivateKey, role auth.UserRole, method string) context.Context {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	nonce := rand.Text()
-	payload := auth.SignaturePayload(instance, id, role, method, now, nonce)
-	return metadata.AppendToOutgoingContext(ctx,
-		auth.SignatureMetadataKey, base64.StdEncoding.EncodeToString(ed25519.Sign(key, payload)),
-		auth.SignatureTimestampMetadataKey, now, auth.SignatureNonceMetadataKey, nonce)
-}
-
-func readResult(ctx context.Context, client agent.AgentServiceClient, id string, key ed25519.PrivateKey) ([]byte, error) {
-	stream, err := client.Result(request(ctx, id, key, auth.ConsumerRole, agent.AgentService_Result_FullMethodName), &agent.ResultRequest{})
-	if err != nil {
-		return nil, err
-	}
-	var result []byte
-	for {
-		part, err := stream.Recv()
-		if err == io.EOF {
-			return result, nil
-		}
-		if err != nil {
-			return result, err
-		}
-		if len(result)+len(part.File) > 65536 {
-			return nil, fmt.Errorf("unexpected result size")
-		}
-		result = append(result, part.File...)
-	}
-}
-
 func (c *capture) state(t *testing.T, send transport.SendFunc, id, want string) {
 	t.Helper()
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_AgentStateReq{
@@ -312,11 +272,16 @@ func TestResultBoundary(t *testing.T) {
 
 	selection, err := os.ReadFile("case")
 	require.NoError(t, err)
-	require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	if string(mode) == "endurance" {
+		require.Contains(t, []string{strings.Repeat("AB", enduranceJobs/2), strings.Repeat("BA", enduranceJobs/2)}, string(selection))
+	} else {
+		require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	}
 	n := len(selection)
 	c.limit = len(expected(n))
 	current := &job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
 	var ledger []byte
+	batchStart := time.Now()
 	actual := current.execute(t, &c, send, selection[0], &ledger, nil)
 	ids := []string{runID}
 	for i := 1; i < n; i++ {
@@ -338,6 +303,7 @@ func TestResultBoundary(t *testing.T) {
 		ids = append(ids, next.id)
 		current = next
 	}
+	elapsed := time.Since(batchStart)
 	checkMarkers(t, ids...)
 	controls, logs, events, denied := 3+5*(n-1), 24+22*(n-1), 7+8*(n-1), 2+3*(n-1)
 	application.stop(t)
@@ -374,6 +340,9 @@ func TestResultBoundary(t *testing.T) {
 	// Derive the label from the actual readback. The host checks it
 	// independently against the requested case.
 	require.Equal(t, len(selection), c.ready)
+	if n == enduranceJobs {
+		fmt.Printf("O09 batch_us=%d\n", elapsed.Microseconds())
+	}
 	fmt.Printf("O09 ready=%d max_us=%d\n", c.ready, c.longest.Microseconds())
 	fmt.Printf("O09 guest=%s ledger=%d denied=%d read=%d controls=%d logs=%d events=%d ordinary=%x\n", actual, len(selection), denied, len(selection), controls, logs, events, sha256.Sum256(normalized))
 }
@@ -503,6 +472,9 @@ func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label b
 	*ledger = append(*ledger, choice...)
 	if reason := c.waitReady(j.id); reason != "" {
 		b, readErr := os.ReadFile("ledger")
+		// One authorized observation under the existing deadline. It cannot
+		// satisfy the failed handoff or trigger another dispatch.
+		fmt.Printf("O09 failed_read=%s\n", failedReadClass(readResult(ctx, client, j.id, ckey)))
 		fmt.Printf("O09 ready_failure job=%d reason=%s records=%d ledger_match=%t %s\n",
 			c.ready+1, reason, len(c.records), readErr == nil && bytes.Equal(b, *ledger), progress(c.records[firstRecord:], j.id))
 		t.Fatal("missing or invalid Ready")

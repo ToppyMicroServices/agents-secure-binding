@@ -6,8 +6,9 @@ Acceptance frozen against `1e712827c5105c1ddbe4bc6b2e6eb0ff9674381b`.
 [VM identity](../agent/README.md#L28-L37) outlives one run. The
 [backend](../agent/cvms/server/cvm_test.go#L430-L494) accepts a different ID
 after stop. A single [proxy](../pkg/ingress/proxy_test.go#L193-L216) stays
-single-use. The Cocos Makefile builds with GOWORK=off and pins the v2
-dependency at `474d9955ffbc`. Changes only to the workspace proxy would
+single-use. The Cocos Makefile builds with GOWORK=off. Its original v2
+pin was `474d9955ffbc`. The [integrated checks](o09-acceptance.md) use
+`d24250260bec`. Changes only to the workspace proxy would
 miss the shipped agent. The existing [CVMS client](../agent/cvms/api/grpc/client.go#L312-L455)
 serializes run and stop, checks the active ID and only clears it after
 successful cleanup. A Stopped event alone is insufficient.

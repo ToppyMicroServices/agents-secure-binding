@@ -51,7 +51,10 @@ type transcript struct {
 // Level and Text hold type and status for a lifecycle event.
 type entry struct{ Kind, ID, Level, Text string }
 
-const waveJobs = 16
+const (
+	waveJobs      = 16
+	enduranceJobs = 448
+)
 
 func jobID(index int) string {
 	switch index {

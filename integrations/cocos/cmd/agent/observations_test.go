@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	agentlogger "github.com/ToppyMicroServices/agents-secure-binding/integrations/cocos/internal/logger"
@@ -17,8 +18,10 @@ import (
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/cvms"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/events"
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type readFixture struct {
@@ -28,98 +31,114 @@ type readFixture struct {
 	err   error
 }
 
-func (f readFixture) State() string                          { return f.state }
-func (f readFixture) Result(context.Context) ([]byte, error) { return f.data, f.err }
+// The synthetic clock makes all measured samples independently predictable.
+func (f readFixture) State() string {
+	time.Sleep(time.Millisecond)
+	return f.state
+}
+
+func (f readFixture) Result(context.Context) ([]byte, error) {
+	time.Sleep(2 * time.Millisecond)
+	return f.data, f.err
+}
 
 func TestReadDiagnostics(t *testing.T) {
-	const id = "synthetic-job"
 	for _, f := range []readFixture{
 		{state: "Complete", data: []byte("synthetic application result")},
+		{state: "Complete", data: []byte("different")},
 		{state: "Failed", err: errors.New("synthetic worker error")},
 	} {
 		t.Run(f.state, func(t *testing.T) {
-			registry := prometheus.NewRegistry()
-			old := prometheus.DefaultRegisterer
-			prometheus.DefaultRegisterer = registry
-			t.Cleanup(func() { prometheus.DefaultRegisterer = old })
-			var out bytes.Buffer
-			queue := make(chan *cvms.ClientStreamMessage, 8)
-			logger := slog.New(agentlogger.NewProtoHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}, queue)).WithGroup(id)
-			svc := observeService(f, logger)
-			start := time.Now()
-			if svc.State() != f.state {
-				t.Fatal("state reply changed")
-			}
-			data, err := svc.Result(t.Context())
-			if err != f.err || !bytes.Equal(data, f.data) {
-				t.Fatal("result reply changed")
-			}
-			end := time.Now()
-			if len(queue) != 2 {
-				t.Fatal("missing or duplicate log")
-			}
-			for _, want := range []struct{ level, message string }{
-				{"DEBUG", "Method State completed"},
-				{"INFO", "Method Result completed"},
-			} {
-				msg := <-queue
-				ts := msg.GetAgentLog().GetTimestamp()
-				if ts.CheckValid() != nil || ts.AsTime().Before(start) || ts.AsTime().After(end) {
-					t.Fatal("invalid log timestamp")
-				}
-				expected := &cvms.ClientStreamMessage{Message: &cvms.ClientStreamMessage_AgentLog{AgentLog: &cvms.AgentLog{
-					Timestamp: ts, ComputationId: id, Level: want.level, Message: want.message,
-				}}}
-				if !proto.Equal(msg, expected) {
-					t.Error("unexpected forwarded read diagnostic")
-				}
-				line, err := out.ReadBytes('\n')
-				var local events.EventsLogs
-				localWant := &events.EventsLogs{Message: &events.EventsLogs_AgentLog{AgentLog: &events.AgentLog{
-					Timestamp: ts, ComputationId: id, Level: want.level, Message: want.message,
-				}}}
-				if err != nil || protojson.Unmarshal(line, &local) != nil || !proto.Equal(&local, localWant) {
-					t.Error("unexpected local read diagnostic")
-				}
-			}
-			if out.Len() != 0 {
-				t.Error("unexpected additional diagnostic")
-			}
-			checkReadMetrics(t, registry)
+			synctest.Test(t, func(t *testing.T) {
+				checkReadDiagnostics(t, f)
+			})
 		})
 	}
 }
 
-func checkReadMetrics(t *testing.T, registry *prometheus.Registry) {
+func checkReadDiagnostics(t *testing.T, f readFixture) {
+	t.Helper()
+	const id = "synthetic-job"
+	registry := prometheus.NewRegistry()
+	old := prometheus.DefaultRegisterer
+	prometheus.DefaultRegisterer = registry
+	t.Cleanup(func() { prometheus.DefaultRegisterer = old })
+	var out bytes.Buffer
+	queue := make(chan *cvms.ClientStreamMessage, 8)
+	logger := slog.New(agentlogger.NewProtoHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}, queue)).WithGroup(id)
+	svc := observeService(f, logger)
+	start := time.Now()
+	if svc.State() != f.state {
+		t.Fatal("state reply changed")
+	}
+	data, err := svc.Result(t.Context())
+	if err != f.err || !bytes.Equal(data, f.data) {
+		t.Fatal("result reply changed")
+	}
+	end := time.Now()
+	if len(queue) != 2 {
+		t.Fatal("missing or duplicate log")
+	}
+	for _, want := range []struct{ level, message string }{
+		{"DEBUG", "Method State completed"},
+		{"INFO", "Method Result completed"},
+	} {
+		msg := <-queue
+		ts := msg.GetAgentLog().GetTimestamp()
+		if ts.CheckValid() != nil || ts.AsTime().Before(start) || ts.AsTime().After(end) {
+			t.Fatal("invalid log timestamp")
+		}
+		expected := &cvms.ClientStreamMessage{Message: &cvms.ClientStreamMessage_AgentLog{AgentLog: &cvms.AgentLog{
+			Timestamp: ts, ComputationId: id, Level: want.level, Message: want.message,
+		}}}
+		if !proto.Equal(msg, expected) {
+			t.Error("unexpected forwarded read diagnostic")
+		}
+		line, err := out.ReadBytes('\n')
+		var local events.EventsLogs
+		localWant := &events.EventsLogs{Message: &events.EventsLogs_AgentLog{AgentLog: &events.AgentLog{
+			Timestamp: ts, ComputationId: id, Level: want.level, Message: want.message,
+		}}}
+		if err != nil || protojson.Unmarshal(line, &local) != nil || !proto.Equal(&local, localWant) {
+			t.Error("unexpected local read diagnostic")
+		}
+	}
+	if out.Len() != 0 {
+		t.Error("unexpected additional diagnostic")
+	}
+	checkReadMetrics(t, registry, start)
+}
+
+// Compare whole metric families, including help, method labels, all
+// quantiles and timestamps. The existing middleware observes seconds
+// despite the historical metric name ending in microseconds.
+func checkReadMetrics(t *testing.T, registry *prometheus.Registry, start time.Time) {
 	t.Helper()
 	families, err := registry.Gather()
 	if err != nil || len(families) != 2 {
 		t.Fatal("expected both method metric families")
 	}
-	for _, family := range families {
-		want := map[string]bool{"state": true, "result": true}
-		for _, metric := range family.GetMetric() {
-			labels := metric.GetLabel()
-			if len(labels) != 1 || labels[0].GetName() != "method" || !want[labels[0].GetValue()] {
-				t.Fatal("unexpected metric label")
-			}
-			delete(want, labels[0].GetValue())
-			switch family.GetName() {
-			case "agent_api_request_count":
-				if metric.GetCounter().GetValue() != 1 {
-					t.Fatal("unexpected read count")
-				}
-			case "agent_api_request_latency_microseconds":
-				if metric.GetSummary().GetSampleCount() != 1 {
-					t.Fatal("unexpected latency count")
-				}
-			default:
-				t.Fatal("unexpected metric family")
-			}
+	count := &dto.MetricFamily{Name: proto.String("agent_api_request_count"), Help: proto.String("Number of requests received."), Type: dto.MetricType_COUNTER.Enum()}
+	latency := &dto.MetricFamily{Name: proto.String("agent_api_request_latency_microseconds"), Help: proto.String("Total duration of requests in microseconds."), Type: dto.MetricType_SUMMARY.Enum()}
+	// Gather orders series by label value. State was called before Result.
+	for _, sample := range []struct {
+		method      string
+		at, elapsed time.Duration
+	}{
+		{"result", 3 * time.Millisecond, 2 * time.Millisecond},
+		{"state", time.Millisecond, time.Millisecond},
+	} {
+		labels := []*dto.LabelPair{{Name: proto.String("method"), Value: proto.String(sample.method)}}
+		stamp := timestamppb.New(start.Add(sample.at))
+		count.Metric = append(count.Metric, &dto.Metric{Label: labels, Counter: &dto.Counter{Value: proto.Float64(1), CreatedTimestamp: stamp}})
+		summary := &dto.Summary{SampleCount: proto.Uint64(1), SampleSum: proto.Float64(sample.elapsed.Seconds()), CreatedTimestamp: stamp}
+		for _, q := range []float64{0.5, 0.9, 0.99} {
+			summary.Quantile = append(summary.Quantile, &dto.Quantile{Quantile: proto.Float64(q), Value: proto.Float64(sample.elapsed.Seconds())})
 		}
-		if len(want) != 0 {
-			t.Fatal("missing read metric")
-		}
+		latency.Metric = append(latency.Metric, &dto.Metric{Label: labels, Summary: summary})
+	}
+	if !proto.Equal(families[0], count) || !proto.Equal(families[1], latency) {
+		t.Fatal("unexpected read metric schema or value")
 	}
 }
 

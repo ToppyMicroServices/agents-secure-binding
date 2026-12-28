@@ -244,8 +244,8 @@ func observeService(svc agent.Service, logger *slog.Logger) agent.Service {
 }
 
 // serviceDiagnostics scopes the shared Cocos log ID to an accepted computation.
-// State and Result replies belong to their callers. Preserve the outer
-// request metrics and role checks and the other pinned method diagnostics.
+// The pinned logging middleware now keeps State and Result replies private.
+// Keep the outer request metrics and role checks.
 type serviceDiagnostics struct {
 	agent.Service
 	source agent.Service
@@ -274,16 +274,4 @@ func (d *serviceDiagnostics) StopComputation(ctx context.Context) error {
 	// proto handler before returning to CVMS. Logger.WithGroup("") is a no-op.
 	d.logger.Handler().WithGroup("")
 	return nil
-}
-
-func (d *serviceDiagnostics) State() string {
-	state := d.source.State()
-	d.logger.Debug("Method State completed")
-	return state
-}
-
-func (d *serviceDiagnostics) Result(ctx context.Context) ([]byte, error) {
-	data, err := d.source.Result(ctx)
-	d.logger.Info("Method Result completed")
-	return data, err
 }
