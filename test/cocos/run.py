@@ -65,8 +65,8 @@ def build(root, image):
         subprocess.run(cmd, env=env, check=True)
 
 
-def guest(root, image, label, marker):
-    (image / "fixture/choice").write_text(marker + "\n")
+def guest(root, image, label):
+    (image / "fixture/case").write_text(label)
     archive = image.parent / "initramfs"
     paths = [str(p.relative_to(image)) for p in sorted(image.rglob("*"))]
     with archive.open("wb") as output:
@@ -89,8 +89,11 @@ def guest(root, image, label, marker):
             or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
         # Never print unvalidated guest data. Report fixed test locations.
         sites = re.findall(r"(?:guest|transcript)_test\.go:\d+", text)
-        print("guest checks failed at", sorted(set(sites)), file=sys.stderr)
-        raise RuntimeError("failed or missing guest " + label)
+        reasons = re.findall(r"unbound setup ID at record (?:15|16)|missing or changed record [0-9]{1,2}|"
+                             r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
+                             r"extra or changed envelope field|record count", text)
+        print("failed guest", label, sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
+        return None
     print(f"guest {label}: ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary={receipts[0][1]}", flush=True)
     return receipts[0][1]
 
@@ -103,8 +106,10 @@ if __name__ == "__main__":
         tools = prepare(Path(sys.argv[1]).resolve(), work)
         os.umask(0o022)
         build(tools, work / "image")
-        left = guest(tools, work / "image", "A", "private-amber-917")
-        right = guest(tools, work / "image", "B", "private-cobalt-624-longer-fixture")
+        left = guest(tools, work / "image", "A")
+        right = guest(tools, work / "image", "B")
+        if left is None or right is None:
+            sys.exit("guest checks failed or missing")
         if left != right:
             sys.exit("ordinary transcripts differ")
         print("Cocos result separation: PASS")

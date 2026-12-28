@@ -287,10 +287,6 @@ func TestResultBoundary(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, interfaces, 1)
 	require.Equal(t, "lo", interfaces[0].Name)
-	choice, err := os.ReadFile("choice")
-	require.NoError(t, err)
-	require.Contains(t, []string{valueA + "\n", valueB + "\n"}, string(choice))
-	marker := bytes.TrimSuffix(choice, []byte("\n"))
 	begin := time.Now()
 
 	ca := newIssuer(t, "root")
@@ -331,7 +327,30 @@ func TestResultBoundary(t *testing.T) {
 		AgentConfig:     &cvms.AgentConfig{CertFile: "ingress.test.pem", KeyFile: "ingress.test.key", ClientCaFile: "root.pem"},
 	}
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_RunReq{RunReq: manifest}}))
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetRunRes() != nil })
+	// Observe both setup diagnostics before providing any result input.
+	// The asynchronous action can run before the logger gets the run ID.
+	// Preserve that discrepancy as a failure of the full transcript.
+	var accepted, checked, waiting bool
+	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
+		accepted = accepted || m.GetRunRes() != nil
+		switch m.GetAgentLog().GetMessage() {
+		case checkSource:
+			checked = true
+		case waitForUpload:
+			waiting = true
+		}
+		return accepted && checked && waiting
+	})
+	selection, err := os.ReadFile("case")
+	require.NoError(t, err)
+	require.Contains(t, []string{"A", "B"}, string(selection))
+	marker := []byte(valueA)
+	if string(selection) == "B" {
+		marker = []byte(valueB)
+	}
+	choice := append(bytes.Clone(marker), '\n')
+	require.NoError(t, os.WriteFile("choice", choice, 0o600))
+
 	// One fixture identity operates the selected CVMS peer and connects
 	// through ingress. Only the per-RPC proof changes between readers.
 	conn, err := grpc.NewClient("127.0.0.1:7002", grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
@@ -407,9 +426,10 @@ func TestResultBoundary(t *testing.T) {
 	}
 	normalized, err := observed.check()
 	require.NoError(t, err)
-	// Emit only a fixed case label and the checked, ordinary transcript hash.
+	// Derive the label from the actual readback. The host checks it
+	// independently against the requested case.
 	label := "A"
-	if string(marker) == valueB {
+	if string(actual) == valueB {
 		label = "B"
 	}
 	fmt.Printf("O09 guest=%s ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary=%x\n", label, sha256.Sum256(normalized))

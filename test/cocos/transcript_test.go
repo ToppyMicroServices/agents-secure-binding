@@ -20,6 +20,8 @@ import (
 )
 
 const (
+	checkSource   = "checking if algorithm should be downloaded automatically"
+	waitForUpload = "algorithm automatic download not triggered, waiting for direct upload"
 	runnerKind    = "runner"
 	instance      = "vm-fixture"
 	runID         = "calculation-fixture"
@@ -63,8 +65,8 @@ func expected() []entry {
 		{"agent", "", "INFO", "algorithm remote source NOT configured - will wait for direct upload"},
 		{"agent", "", "INFO", "KBS is NOT ENABLED"},
 		{"agent", runID, "INFO", initPrefix + "<elapsed>" + elapsedSuffix},
-		{"agent", runID, "INFO", "checking if algorithm should be downloaded automatically"},
-		{"agent", runID, "INFO", "algorithm automatic download not triggered, waiting for direct upload"},
+		{"agent", runID, "INFO", checkSource},
+		{"agent", runID, "INFO", waitForUpload},
 		{"agent", runID, "INFO", "agent service gRPC server listening at /run/agents-secure-binding/agent.sock without TLS"},
 		{"agent", runID, "INFO", "ingress-proxy listening at 0.0.0.0:7002 with mTLS for synthetic (" + runID + ")"},
 		{"agent", runID, "INFO", algoPrefix + "<elapsed>" + elapsedSuffix},
@@ -223,6 +225,13 @@ func (s transcript) check() ([]byte, error) {
 	for i, w := range want {
 		j := slices.Index(got[i:], w)
 		if j < 0 {
+			if w.Text == checkSource || w.Text == waitForUpload {
+				unbound := w
+				unbound.ID = ""
+				if slices.Contains(got[i:], unbound) {
+					return nil, fmt.Errorf("unbound setup ID at record %d", i)
+				}
+			}
 			return nil, fmt.Errorf("missing or changed record %d", i)
 		}
 		got[i], got[i+j] = got[i+j], got[i]

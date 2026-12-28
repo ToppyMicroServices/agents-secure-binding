@@ -91,3 +91,14 @@ func TestTranscriptControls(t *testing.T) {
 		})
 	}
 }
+
+func TestUnboundSetupID(t *testing.T) {
+	for _, index := range []int{15, 16} {
+		t.Run(fmt.Sprint(index), func(t *testing.T) {
+			x := control(t)
+			x.records[index].GetAgentLog().ComputationId = ""
+			_, err := x.check()
+			require.EqualError(t, err, fmt.Sprintf("unbound setup ID at record %d", index))
+		})
+	}
+}

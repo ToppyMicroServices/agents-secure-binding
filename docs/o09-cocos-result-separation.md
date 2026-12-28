@@ -116,3 +116,19 @@ against fixed values separately. This does not classify lifecycle status as
 execution evidence. Fixed diagnostics and the existing ID can be correlated.
 A different workload could itself write private output to stderr. The test
 does not promise general output sanitization or prove a subscriber policy.
+
+## Setup ordering and failure reporting
+
+The guest waits for RunRes and both automatic-download diagnostics before
+writing the worker input and uploading any program. The asynchronous
+ReceivingAlgorithm action can log before InitComputation's deferred
+WithGroup sets the shared handler ID. See `agent/service.go:260–265,462–473,545`,
+`agent/api/logging.go:43–48`, `integrations/cocos/cmd/agent/delivery.go:40–48`
+and `integrations/cocos/internal/logger/protohandler.go:109–112`.
+A diagnostic run observed the first message with an empty ID. This is a
+pre-upload association difference. It does not establish disclosure of a
+private result. Both IDs remain mandatory for this strict comparison.
+Two additional controls exercise that failure. The harness reports both
+guests, never retries a failed case, and fails the pair if either fails.
+An occasional mismatch remains possible on this build. Do not infer a
+general scheduling guarantee from a passing pair.
