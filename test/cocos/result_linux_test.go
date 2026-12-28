@@ -46,6 +46,12 @@ func readResult(ctx context.Context, client agent.AgentServiceClient, id string,
 	for {
 		part, err := stream.Recv()
 		if err == io.EOF {
+			// Result size belongs to the caller, outside the observer.
+			headers, err := stream.Header()
+			sizes := headers.Get("file-size")
+			if err != nil || len(sizes) != 1 || sizes[0] != fmt.Sprint(len(result)) {
+				return nil, fmt.Errorf("private result size missing or changed")
+			}
 			return result, nil
 		}
 		if err != nil {

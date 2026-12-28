@@ -99,7 +99,7 @@ git rev-parse HEAD
 go version
 go list -deps ./cmd/asb-s3
 go test -race -count=1 ./pkg/leastprivilege/asbbinding ./pkg/leastprivilege/awsiam ./internal/s3product \
-  -run '^(TestO08AdmissionAtEffectBoundary|TestUncertainEffectNeedsAuthoritativeReconciliation|TestO09[A-Za-z]+|TestJournalCaptureReasons|TestProductServerRequiresMutualTLSAndASBProof)$'
+  -run '^(TestO08AdmissionAtEffectBoundary|TestUncertainEffectNeedsAuthoritativeReconciliation|TestO09[A-Za-z0-9]+|TestJournalCaptureReasons|TestProductServerRequiresMutualTLSAndASBProof)$'
 bin="$(mktemp -d)/asb-s3"
 go build -buildvcs=true -trimpath -o "$bin" ./cmd/asb-s3
 go version -m "$bin"

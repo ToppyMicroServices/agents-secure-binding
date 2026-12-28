@@ -92,7 +92,10 @@ and timing. No free-form result text in span status, events, attributes or
 metric dimensions. Fail if either side disappears. Establish a failing
 observation before any product edit. The default commands install no
 collector for these hooks. A recording SDK in the test does not prove an
-export in a running deployment.
+export in a running deployment. Replay all five cases with the pinned
+instrumentation's default, `rpc/old` and `rpc/dup` conventions. Require
+one duration family per side for a single convention and two per side for
+dual reporting. The consumer must retain the correct `file-size` header.
 
 ### Same decision with and without the acknowledgement
 

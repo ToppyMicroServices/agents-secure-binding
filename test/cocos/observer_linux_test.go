@@ -46,6 +46,11 @@ type resultSource struct {
 	calls atomic.Int32
 }
 
+const (
+	legacyRPC = "rpc/old"
+	dualRPC   = "rpc/dup"
+)
+
 func (s *resultSource) Result(ctx context.Context) ([]byte, error) {
 	s.calls.Add(1)
 	if index, ok := agent.IndexFromContext(ctx); !ok || index != 0 {
@@ -58,7 +63,15 @@ func (s *resultSource) Result(ctx context.Context) ([]byte, error) {
 // attaches recording providers, with no network exporter. Use the same
 // method-bound proof and result reader as the isolated VM fixture.
 func TestO09ResultObservers(t *testing.T) {
-	t.Setenv("OTEL_SEMCONV_STABILITY_OPT_IN", "")
+	for _, mode := range []struct{ name, value string }{
+		{"default", ""}, {"legacy", legacyRPC}, {"dual", dualRPC},
+	} {
+		t.Run(mode.name, func(t *testing.T) { observeResult(t, mode.value) })
+	}
+}
+
+func observeResult(t *testing.T, mode string) {
+	t.Setenv("OTEL_SEMCONV_STABILITY_OPT_IN", mode)
 	t.Setenv("OTEL_METRICS_EXEMPLAR_FILTER", "trace_based")
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "agent.sock")
@@ -124,15 +137,44 @@ func TestO09ResultObservers(t *testing.T) {
 			}
 			var measurements metricdata.ResourceMetrics
 			require.NoError(t, reader.Collect(t.Context(), &measurements))
-			checkResultObservers(t, spans.Ended(), measurements, socket, tc.code, tc.value, start, time.Now())
+			checkResultObservers(t, spans.Ended(), measurements, mode, socket, tc.code, tc.value, start, time.Now())
 		})
 	}
 }
 
-func checkResultObservers(t *testing.T, spans []sdktrace.ReadOnlySpan, snapshot metricdata.ResourceMetrics, socket, code, private string, start, end time.Time) {
+type durationMetric struct {
+	kind              trace.SpanKind
+	unit, description string
+	bounds            []float64
+}
+
+func durationMetrics(mode string) map[string]durationMetric {
+	expected := map[string]durationMetric{}
+	if mode != legacyRPC {
+		bounds := []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}
+		expected["rpc.client.call.duration"] = durationMetric{trace.SpanKindClient, "s", "Measures the duration of an outgoing Remote Procedure Call (RPC).", bounds}
+		expected["rpc.server.call.duration"] = durationMetric{trace.SpanKindServer, "s", "Measures the duration of an incoming Remote Procedure Call (RPC).", bounds}
+	}
+	if mode == legacyRPC || mode == dualRPC {
+		bounds := []float64{0, 5, 10, 25, 50, 75, 100, 250, 500, 750, 1000, 2500, 5000, 7500, 10000}
+		expected["rpc.client.duration"] = durationMetric{trace.SpanKindClient, "ms", "Measures the duration of outbound RPC.", bounds}
+		expected["rpc.server.duration"] = durationMetric{trace.SpanKindServer, "ms", "Measures the duration of inbound RPC.", bounds}
+	}
+	return expected
+}
+
+func checkResultObservers(t *testing.T, spans []sdktrace.ReadOnlySpan, snapshot metricdata.ResourceMetrics, mode, socket, code, private string, start, end time.Time) {
 	t.Helper()
 	const method = "agent.AgentService/Result"
-	fields := []attribute.KeyValue{attribute.String("rpc.method", method), attribute.String("rpc.system.name", "grpc"), attribute.String("rpc.response.status_code", code)}
+	fields := []attribute.KeyValue{attribute.String("rpc.response.status_code", code)}
+	if mode == legacyRPC || mode == dualRPC {
+		fields = append(fields, attribute.String("rpc.system", "grpc"), attribute.String("rpc.service", "agent.AgentService"))
+	}
+	if mode == legacyRPC {
+		fields = append(fields, attribute.String("rpc.method", "Result"))
+	} else {
+		fields = append(fields, attribute.String("rpc.method", method), attribute.String("rpc.system.name", "grpc"))
+	}
 	base := attribute.NewSet(fields...)
 	endpoint := attribute.NewSet(append(fields, attribute.String("server.address", socket))...)
 	scope := instrumentation.Scope{Name: otelgrpc.ScopeName, Version: otelgrpc.Version}
@@ -165,28 +207,34 @@ func checkResultObservers(t *testing.T, spans []sdktrace.ReadOnlySpan, snapshot 
 	scope.SchemaURL = semconv.SchemaURL
 	require.True(t, snapshot.ScopeMetrics[0].Scope == scope, "unexpected RPC metric scope")
 	metrics := snapshot.ScopeMetrics[0].Metrics
-	require.Len(t, metrics, 2)
+	expected := durationMetrics(mode)
+	require.Len(t, metrics, len(expected))
 	for _, m := range metrics {
-		kind, want, direction := trace.SpanKindServer, &base, "incoming"
-		if m.Name == "rpc.client.call.duration" {
-			kind, want, direction = trace.SpanKindClient, &endpoint, "outgoing"
-		} else if m.Name != "rpc.server.call.duration" {
-			t.Fatal("unexpected RPC metric family")
+		spec, ok := expected[m.Name]
+		if !ok {
+			t.Fatal("unknown or duplicate RPC metric family")
 		}
-		sc, ok := bySide[kind]
+		delete(expected, m.Name)
+		want := &base
+		if spec.kind == trace.SpanKindClient {
+			want = &endpoint
+		}
+		sc, ok := bySide[spec.kind]
 		require.True(t, ok)
-		delete(bySide, kind)
 		hist, ok := m.Data.(metricdata.Histogram[float64])
 		require.True(t, ok)
 		require.Len(t, hist.DataPoints, 1)
 		p := hist.DataPoints[0]
-		description := "Measures the duration of an " + direction + " Remote Procedure Call (RPC)."
-		if m.Unit != "s" || m.Description != description || hist.Temporality != metricdata.CumulativeTemporality ||
-			!p.Attributes.Equals(want) || p.Count != 1 || math.IsNaN(p.Sum) || p.Sum < 0 ||
-			p.Sum > end.Sub(start).Seconds() || p.StartTime.Before(start) || p.Time.After(end) || p.Time.Before(p.StartTime) {
-			t.Error("unexpected RPC observation", kind)
+		maximum := end.Sub(start).Seconds()
+		if spec.unit == "ms" {
+			maximum *= 1000
 		}
-		bounds := []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}
+		if m.Unit != spec.unit || m.Description != spec.description || hist.Temporality != metricdata.CumulativeTemporality ||
+			!p.Attributes.Equals(want) || p.Count != 1 || math.IsNaN(p.Sum) || p.Sum < 0 ||
+			p.Sum > maximum || p.StartTime.Before(start) || p.Time.After(end) || p.Time.Before(p.StartTime) {
+			t.Error("unexpected RPC observation", spec.kind)
+		}
+		bounds := spec.bounds
 		counts := make([]uint64, len(bounds)+1)
 		for i := range counts {
 			if i == len(bounds) || p.Sum <= bounds[i] {
