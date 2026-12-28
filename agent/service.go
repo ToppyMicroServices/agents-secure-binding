@@ -145,6 +145,7 @@ type OCIClient interface {
 type agentService struct {
 	mu                sync.Mutex
 	lifecycleMu       sync.Mutex // Serializes Stop; cancellation never waits for mu.
+	lifecycleDone     <-chan struct{}
 	ctx               context.Context
 	parentCtx         context.Context
 	computation       Computation // Holds the current computation request details.
@@ -169,7 +170,7 @@ var _ Service = (*agentService)(nil)
 
 // New instantiates the agent service implementation.
 func New(ctx context.Context, logger *slog.Logger, eventSvc events.Service, attestationClient attestation_client.Client, runnerClient runner_client.Client, vmlp int) Service {
-	sm := statemachine.NewStateMachine(Idle)
+	sm := statemachine.NewSynchronous(Idle)
 	parentCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	svc := &agentService{
@@ -208,20 +209,24 @@ func New(ctx context.Context, logger *slog.Logger, eventSvc events.Service, atte
 		sm.AddTransition(t)
 	}
 
-	svc.setLifecycleActions(ctx)
+	svc.startLifecycle(ctx)
+	return svc
+}
 
+// Apply Start before the caller can use this lifetime. Only the error
+// observer and state actions depend on goroutine scheduling.
+func (as *agentService) startLifecycle(ctx context.Context) {
+	as.setLifecycleActions(ctx)
+	sm := as.sm
+	sm.SendEvent(Start)
+	done := make(chan struct{})
+	as.lifecycleDone = done
 	go func() {
+		defer close(done)
 		if err := sm.Start(ctx); err != nil {
-			logger.Error(err.Error())
+			as.logger.Error(err.Error())
 		}
 	}()
-
-	time.Sleep(100 * time.Millisecond)
-	sm.SendEvent(Start)
-
-	time.Sleep(100 * time.Millisecond)
-
-	return svc
 }
 
 // Bind each scheduled action to its computation lifetime. A goroutine queued
@@ -254,12 +259,9 @@ func (as *agentService) State() string {
 }
 
 func (as *agentService) InitComputation(ctx context.Context, cmp Computation) error {
-	if as.sm.GetState() != ReceivingManifest {
-		return ErrStateNotReady
-	}
 	as.mu.Lock()
 	defer as.mu.Unlock()
-	if as.ctx != nil && as.ctx.Err() != nil {
+	if as.sm.GetState() != ReceivingManifest || (as.ctx != nil && as.ctx.Err() != nil) {
 		return ErrStateNotReady
 	}
 	defer as.sm.SendEvent(ManifestReceived)
@@ -329,6 +331,22 @@ func (as *agentService) StopComputation(ctx context.Context) error {
 	if _, err := as.runnerClient.Stop(ctx, &runnerpb.StopRequest{ComputationId: as.computation.ID}); err != nil {
 		return fmt.Errorf("failed to stop runner: %w", err)
 	}
+	// The caller clears the shared diagnostic ID on success. Join only the
+	// error observer, never actions that may need mu. Keep a timed-out
+	// lifetime canceled and retryable, without admitting another manifest.
+	if as.lifecycleDone != nil {
+		select {
+		case <-as.lifecycleDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if as.parentCtx != nil && as.parentCtx.Err() != nil {
+		return as.parentCtx.Err()
+	}
 	as.eventSvc.SendEvent(as.computation.ID, "Stopped", "Stopped", json.RawMessage{})
 
 	if err := os.RemoveAll(algorithm.DatasetsDir); err != nil {
@@ -361,18 +379,7 @@ func (as *agentService) StopComputation(ctx context.Context) error {
 	lifecycleCtx, cancel := context.WithCancel(parentCtx)
 	as.ctx = lifecycleCtx
 	as.cancel = cancel
-	as.setLifecycleActions(lifecycleCtx)
-
-	go func() {
-		if err := as.sm.Start(lifecycleCtx); err != nil {
-			as.logger.Error(err.Error())
-		}
-	}()
-
-	time.Sleep(100 * time.Millisecond)
-	as.sm.SendEvent(Start)
-
-	time.Sleep(100 * time.Millisecond)
+	as.startLifecycle(lifecycleCtx)
 
 	return nil
 }
@@ -865,11 +872,11 @@ func validateSingleFileAlgorithmPackage(root, algorithmPath, requirementsPath st
 }
 
 func (as *agentService) Algo(ctx context.Context, algo Algorithm) error {
-	if as.sm.GetState() != ReceivingAlgorithm {
-		return ErrStateNotReady
-	}
 	as.mu.Lock()
 	defer as.mu.Unlock()
+	if as.sm.GetState() != ReceivingAlgorithm || (as.ctx != nil && as.ctx.Err() != nil) {
+		return ErrStateNotReady
+	}
 	if as.algoReceived {
 		return ErrAllManifestItemsReceived
 	}
@@ -934,11 +941,11 @@ func (as *agentService) Algo(ctx context.Context, algo Algorithm) error {
 }
 
 func (as *agentService) Data(ctx context.Context, dataset Dataset) error {
-	if as.sm.GetState() != ReceivingData {
-		return ErrStateNotReady
-	}
 	as.mu.Lock()
 	defer as.mu.Unlock()
+	if as.sm.GetState() != ReceivingData || (as.ctx != nil && as.ctx.Err() != nil) {
+		return ErrStateNotReady
+	}
 	if len(as.computation.Datasets) == 0 {
 		return ErrAllManifestItemsReceived
 	}
@@ -1025,6 +1032,8 @@ func (as *agentService) Data(ctx context.Context, dataset Dataset) error {
 }
 
 func (as *agentService) Result(ctx context.Context) ([]byte, error) {
+	as.mu.Lock()
+	defer as.mu.Unlock()
 	currentState := as.sm.GetState()
 	if currentState != ConsumingResults && currentState != Complete && currentState != Failed {
 		return []byte{}, ErrResultsNotReady
@@ -1035,8 +1044,6 @@ func (as *agentService) Result(ctx context.Context) ([]byte, error) {
 		return []byte{}, ErrUndeclaredConsumer
 	}
 
-	as.mu.Lock()
-	defer as.mu.Unlock()
 	if index < 0 || index >= len(as.computation.ResultConsumers) {
 		return []byte{}, ErrUndeclaredConsumer
 	}

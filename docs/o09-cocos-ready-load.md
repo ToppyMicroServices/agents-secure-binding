@@ -145,3 +145,41 @@ the actual state, the ordinal or which interleaving occurred.
   poll or extend a delay. Repeat R1–R4 including a fresh 1,800 s overlap
   run from zero. Count all failures and require independent verification.
   These controls do not reconstruct the original guest schedule.
+
+### Controlled result and repair
+
+At `19a2eb0193456f704974bb1de4bc117edfb11b66` both new controls
+failed in all three repetitions. Delaying the receiver left Idle after
+successful Stop. Holding the cancellation diagnostic allowed Stop to
+return success before the write finished. The old startup slept twice
+around an unbuffered, nonblocking send. Neither sleep established that
+Start was applied. The caller clears the shared log ID on success.
+
+The [agent](../agent/service.go) now uses [synchronous transitions](../agent/statemachine/synchronous.go).
+Each send commits state and captures the action under one lock. Actions
+still run asynchronously with their existing lifetime guards. Invalid
+transitions end the lifetime. Stop cancels before taking the service
+lock, checks runner shutdown and joins the old diagnostic observer before
+reset. It never joins an action that might need the service lock. A
+deadline while waiting preserves the canceled lifetime for retry. A local
+log call returning does not prove receipt by a remote subscriber.
+
+[CocosLifecycle](../formal/quint/CocosLifecycle.qnt) checks one handoff
+through the next read-ready state. It explores 44 states and 484 labelled
+edges, including stuttering and retry. It assumes the old-action lifetime
+guard and models parent cancellation at the restart decision. The Go
+tests exercise the guard, concurrent manifests, delayed scheduling,
+diagnostic blocking and retry. These checks cover neither OS fairness
+nor arbitrary remote workloads. Message authorization and cryptography
+are unchanged. No Tamarin result is claimed.
+
+```sh
+go test -race -count=1 ./agent ./agent/statemachine
+go test -race -count=50 ./agent ./agent/statemachine -run '^Test(FirstManifestOnce|Synchronous.*|Stop(ReadyBeforeReceiverRuns|JoinsOldDiagnostic|DoesNotRestartCanceledParent|CancelsAutomaticResourcePullBeforeServiceLock|FailurePreservesCanceledLifecycleUntilTeardownConfirmed|ComputationConcurrent)|LateRunnerResponseCannotModifyNextComputation)$'
+quint typecheck formal/quint/CocosLifecycle.qnt
+quint test formal/quint/CocosLifecycle.qnt --backend=typescript --seed=0x09
+```
+
+For the two original regressions at the test-only commit use
+`go test -race -count=3 ./agent -run '^TestStop(ReadyBeforeReceiverRuns|JoinsOldDiagnostic)$'`.
+Continue with the VM commands above on the build pinning the repair.

@@ -84,3 +84,8 @@ quint test "$spec" --backend=typescript --seed=0x09
 spec="$dir/CocosRunnerQueue.qnt"
 quint typecheck "$spec"
 quint test "$spec" --backend=typescript --seed=0x09
+
+# Check the stop reply, old diagnostic and first immediate requests.
+spec="$dir/CocosLifecycle.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
