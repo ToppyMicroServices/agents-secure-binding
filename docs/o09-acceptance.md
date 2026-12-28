@@ -166,6 +166,11 @@ or downstream routing requires a new capture at that boundary.
   `d24250260beccf6d34a58c4ebbfc865763395d1a` includes the synchronous
   handoff and a stricter test of the separate legacy constructor. That
   test previously accepted a context deadline as a transition error.
+* A later [failed Ready and signed read](o09-cocos-ready-load.md#diagnosis-and-verification)
+  identified a pipe wait error even after the warning and ledger append.
+  The Linux runner joins both local copies and distinguishes a finite
+  tail from an open descriptor. Nonzero worker exits, short writes and
+  genuine I/O failures remain failures.
 
 ## Replay
 
@@ -196,5 +201,6 @@ package cache. Use only the disposable guests for the guest test. The
 systemd test on a disposable runner. Keep the actual job result, source
 tree and binary identity together. The Cocos handoff preserves the legal
 state sequence and changes when it is committed. The Quint checks cover
-the queue, ingress and local handoff. They do not prove information flow.
+the queue, ingress, local handoff and output copies. They do not prove
+information flow.
 No ASB authorization or cryptographic operation changed.

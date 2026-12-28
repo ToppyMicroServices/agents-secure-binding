@@ -123,8 +123,10 @@ def guest(root, archive, label, mode):
     }[len(label)]
     receipts = re.findall(r"^O09 guest=([AB]+) " + counts + r" ordinary=([0-9a-f]{64})$", text, re.M)
     if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
+            or "O09 failed_read" in text
             or relay != want_relay or text.count("O09 relay") != len(want_relay)
             or text.count("O09 ready") != 1 or len(waits) != 1 or int(waits[0][0]) != len(label)
+            or int(waits[0][1]) >= 20_000_000
             or long_run != (len(label) == ENDURANCE_JOBS)
             or len(batches) != int(long_run) or text.count("O09 batch") != len(batches)
             or (long_run and int(batches[0]) > ENDURANCE_SECONDS * 1_000_000)

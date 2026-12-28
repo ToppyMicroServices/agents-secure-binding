@@ -239,3 +239,54 @@ the private error, or prove that the transport dropped a notification.
   full transcripts. Start new sustained and uninterrupted measurements
   from zero. Preserve the original failures separately, and require
   independent reproduction and all applicable CI at the new candidate.
+
+### Diagnosis and verification
+
+At the diagnostic-only commit `05a9a475ac08432340421c3e0979613b5979df66`,
+three waves passed, with 227.079 seconds of three-way overlap. In the
+fourth, job 13 of the B/A guest missed Ready. The worker ledger matched.
+Running/Failed and the fixed warning each arrived once. The signed read
+returned the exact binary execution error for Go's `exec.ErrWaitDelay`.
+The two other guests passed. This was a failed run, exit 1. The read
+happens only after failure and can itself add a diagnostic. No such
+observation exists for the earlier job 2 failure at `cf5836e4`.
+
+At `85158fa2e2f3e96a9d4117f69828fd7780dcdf35`, the isolated Linux
+[output control](../agent/algorithm/process_output_linux_test.go) held
+both destinations for 1.5 seconds. The worker exited successfully but
+Go reported the same pipe timeout for a full copy, a rejected write and
+a short write. Only the nonzero exit control passed. Go 1.26.12
+`os/exec.Cmd.awaitGoroutines` closes the pipes after the timer fires,
+waits for outstanding writes, then discards the copy result. The earlier
+queue change removed the direct warning RPC from the copy path. It did
+not guarantee that a local writer or copy goroutine would finish in time.
+
+The [Linux runner](../agent/algorithm/output_linux.go) now owns the
+reads for non-file output. After reaping the namespace init, it uses
+the pipe's hangup indication to distinguish a finite tail from an open
+producer. It drains a finite tail to EOF. An open or uncertain descriptor
+gets the existing one-second read deadline. It joins both copies, keeps
+nonzero exit status and otherwise propagates copy errors. A shared
+comparable destination uses one pipe. A writer that never returns can
+still prevent completion. No change to process isolation or admission,
+the outer deadlines, the relay, or worker output policy. The standalone
+agent is the RPC client. The VM builds the computation runner and
+forwarder from the root checkout.
+
+[CocosOutput](../formal/quint/CocosOutput.qnt) checks both streams after
+reaping under success and failure, including late copies, deadline and
+join. Its 40 abstract states and 240 labelled edges assume that a finite
+pipe cannot acquire a new writer. A read deadline models the eventual
+error of a still-open read. The model does not prove scheduling, kernel
+behavior, delivery or a time bound on the destination.
+
+For the Linux controls use an isolated test guest with unprivileged
+user and PID namespaces available, Go 1.26.12 and CGO for race detection.
+The commands use synthetic local I/O. Include the real VM tests above
+separately. Do not disable isolation to run a contained worker.
+
+```sh
+go test -race -count=1 ./agent/algorithm -run '^Test(ContainedOutput.*|OutputPipe.*|ConfigureCommandRequiresAtomicNamespaces|ContainedCommand.*)$'
+quint typecheck formal/quint/CocosOutput.qnt
+quint test formal/quint/CocosOutput.qnt --backend=typescript --seed=0x09
+```
