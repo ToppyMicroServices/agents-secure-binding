@@ -376,6 +376,7 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 		t.Fatal("paired journal envelope mismatch")
 	}
 	t.Log("O09 namespaced journal matched both retained outcomes")
+	t.Log("O09 distinct invocations matched both complete journal envelopes")
 	t.Logf("systemd_drain_ms=%d enabled=true authenticated_asb=true emergency_fenced=true private_tmp_cleaned=true projector_renewed=true uncertain_records=3", drain.Milliseconds())
 }
 
