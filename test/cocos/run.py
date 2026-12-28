@@ -89,7 +89,8 @@ def guest(root, image, label):
             or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
         # Never print unvalidated guest data. Report fixed test locations.
         sites = re.findall(r"(?:guest|transcript)_test\.go:\d+", text)
-        reasons = re.findall(r"unbound setup ID at record (?:15|16)|missing or changed record [0-9]{1,2}|"
+        reasons = re.findall(r"only unbound setup IDs at records \[(?:15|16|15 16)\]|"
+                             r"missing or changed record [0-9]{1,2}|"
                              r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
                              r"extra or changed envelope field|record count", text)
         print("failed guest", label, sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)

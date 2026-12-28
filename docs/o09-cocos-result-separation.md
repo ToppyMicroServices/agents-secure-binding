@@ -128,7 +128,10 @@ and `integrations/cocos/internal/logger/protohandler.go:109–112`.
 A diagnostic run observed the first message with an empty ID. This is a
 pre-upload association difference. It does not establish disclosure of a
 private result. Both IDs remain mandatory for this strict comparison.
-Two additional controls exercise that failure. The harness reports both
+Five additional controls check either or both missing IDs and concurrent
+output discrepancies. A setup-only diagnosis requires all other fields
+and local mirrors to match. No failed capture receives a passing log
+fingerprint. The harness reports both
 guests, never retries a failed case, and fails the pair if either fails.
 An occasional mismatch remains possible on this build. Do not infer a
 general scheduling guarantee from a passing pair.

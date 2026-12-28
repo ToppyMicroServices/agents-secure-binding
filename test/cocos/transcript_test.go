@@ -222,16 +222,20 @@ func (s transcript) check() ([]byte, error) {
 	if len(got) != len(want) {
 		return nil, errors.New("record count")
 	}
+	var unbound []int
 	for i, w := range want {
 		j := slices.Index(got[i:], w)
-		if j < 0 {
-			if w.Text == checkSource || w.Text == waitForUpload {
-				unbound := w
-				unbound.ID = ""
-				if slices.Contains(got[i:], unbound) {
-					return nil, fmt.Errorf("unbound setup ID at record %d", i)
-				}
+		if j < 0 && (w.Text == checkSource || w.Text == waitForUpload) {
+			// Still fail. Check the remaining records and all local mirrors
+			// before attributing a mismatch solely to pre-upload ID binding.
+			missingID := w
+			missingID.ID = ""
+			j = slices.Index(got[i:], missingID)
+			if j >= 0 {
+				unbound = append(unbound, i)
 			}
+		}
+		if j < 0 {
 			return nil, fmt.Errorf("missing or changed record %d", i)
 		}
 		got[i], got[i+j] = got[i+j], got[i]
@@ -244,6 +248,9 @@ func (s transcript) check() ([]byte, error) {
 	}
 	if !s.forwarderOK() {
 		return nil, errors.New("forwarder stdout/stderr mismatch")
+	}
+	if len(unbound) != 0 {
+		return nil, fmt.Errorf("only unbound setup IDs at records %v", unbound)
 	}
 	// Compare the actual normalized producer logs across guests. The two
 	// forwarder-local lines have already matched their exact templates.

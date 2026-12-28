@@ -18,12 +18,15 @@ import (
 )
 
 // Exercise the checker without a VM. These are parser controls only.
-func control(t *testing.T) transcript {
+func control(t *testing.T, unbound ...int) transcript {
 	t.Helper()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	stamp := timestamppb.New(now)
 	c := transcript{start: now.Add(-time.Second), end: now.Add(time.Second)}
-	for _, v := range expected() {
+	for i, v := range expected() {
+		if slices.Contains(unbound, i) {
+			v.ID = ""
+		}
 		m := &cvms.ClientStreamMessage{}
 		switch v.Kind {
 		case "run":
@@ -93,12 +96,24 @@ func TestTranscriptControls(t *testing.T) {
 }
 
 func TestUnboundSetupID(t *testing.T) {
-	for _, index := range []int{15, 16} {
-		t.Run(fmt.Sprint(index), func(t *testing.T) {
-			x := control(t)
-			x.records[index].GetAgentLog().ComputationId = ""
-			_, err := x.check()
-			require.EqualError(t, err, fmt.Sprintf("unbound setup ID at record %d", index))
+	for _, indices := range [][]int{{15}, {16}, {15, 16}} {
+		t.Run(fmt.Sprint(indices), func(t *testing.T) {
+			x := control(t, indices...)
+			logs, err := x.check()
+			require.Nil(t, logs)
+			require.EqualError(t, err, fmt.Sprintf("only unbound setup IDs at records %v", indices))
 		})
 	}
+	t.Run("local discrepancy", func(t *testing.T) {
+		x := control(t)
+		x.records[15].GetAgentLog().ComputationId = ""
+		_, err := x.check()
+		require.EqualError(t, err, "agent stdout/stderr mismatch")
+	})
+	t.Run("extra diagnostic", func(t *testing.T) {
+		x := control(t, 15)
+		x.forwarderErr = []byte("unexpected")
+		_, err := x.check()
+		require.EqualError(t, err, "forwarder stdout/stderr mismatch")
+	})
 }
