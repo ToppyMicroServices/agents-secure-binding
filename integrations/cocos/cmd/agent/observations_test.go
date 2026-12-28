@@ -36,6 +36,7 @@ func (f readFixture) State() string {
 	time.Sleep(time.Millisecond)
 	return f.state
 }
+
 func (f readFixture) Result(context.Context) ([]byte, error) {
 	time.Sleep(2 * time.Millisecond)
 	return f.data, f.err
