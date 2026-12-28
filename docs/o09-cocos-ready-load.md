@@ -33,3 +33,19 @@ overflow, or a missing transition from a missing notification.
   per-operation timeouts, suppress diagnostics, substitute a polling success,
   or change v1 authority. Test failures stay in the record. Require a fresh
   non-author replay at the fixed candidate and all applicable CI before merge.
+
+### Discriminating control for R2
+
+One possible delay occurs inside the worker's stderr copy. The Linux
+runner gives pipe copying one second after process exit. Warning delivery
+can wait longer even when the log collector accepts the event within
+the existing five-second attempt. Compare prompt and 1.5 s delayed
+successful acknowledgements of that same warning, after admission by
+the real forwarder, using only a guest-local test relay. No change to
+the worker, transport bounds, process containment or forwarder. Require
+one warning and one successful relay acknowledgement per job, the same
+ledger, private result, denials and complete ordinary diagnostics. Keep
+a failed worker or missed Ready as a failure. A controlled reproduction
+can establish a cause of this symptom but cannot reconstruct the prior
+incident. Preserve genuine worker errors and observable delivery failure
+on shutdown. A queued warning is not proof of receipt.
