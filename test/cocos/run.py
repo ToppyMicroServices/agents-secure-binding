@@ -122,6 +122,7 @@ def guest(root, archive, label, mode):
         ENDURANCE_JOBS: "ledger=448 denied=1343 read=448 controls=2238 logs=9858 events=3583",
     }[len(label)]
     receipts = re.findall(r"^O09 guest=([AB]+) " + counts + r" ordinary=([0-9a-f]{64})$", text, re.M)
+    verdicts = re.findall(r"^[ \t]*--- [A-Z]+: TestResultBoundary\b.*$", text, re.M)
     if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
             or "O09 failed_read" in text
             or relay != want_relay or text.count("O09 relay") != len(want_relay)
@@ -131,7 +132,8 @@ def guest(root, archive, label, mode):
             or len(batches) != int(long_run) or text.count("O09 batch") != len(batches)
             or (long_run and int(batches[0]) > ENDURANCE_SECONDS * 1_000_000)
             or text.count("O09 guest=") != 1
-            or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
+            or receipts[0][0] != label or len(verdicts) != 1
+            or not re.fullmatch(r"--- PASS: TestResultBoundary \([0-9]+(?:\.[0-9]+)?s\)", verdicts[0])):
         # Never print unvalidated guest data. Report fixed test locations.
         sites = re.findall(r"(?:guest|transcript)_test\.go:\d+", text)
         # The longest batch has 15,679 records. Never print a prefix of a longer number.

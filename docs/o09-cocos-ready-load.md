@@ -289,4 +289,5 @@ separately. Do not disable isolation to run a contained worker.
 go test -race -count=1 ./agent/algorithm -run '^Test(ContainedOutput.*|OutputPipe.*|ConfigureCommandRequiresAtomicNamespaces|ContainedCommand.*)$'
 quint typecheck formal/quint/CocosOutput.qnt
 quint test formal/quint/CocosOutput.qnt --backend=typescript --seed=0x09
+python3 -B -m unittest discover -s test/cocos -p test_run.py
 ```
