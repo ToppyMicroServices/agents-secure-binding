@@ -7,7 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/ToppyMicroServices/agents-secure-binding/modules/attestation/snp v0.1.1
 	github.com/ToppyMicroServices/agents-secure-binding/modules/attestation/tdx v0.1.2
-	github.com/ToppyMicroServices/agents-secure-binding/v2 v2.0.0-rc.3.0.20261227132709-474d9955ffbc
+	github.com/ToppyMicroServices/agents-secure-binding/v2 v2.0.0-rc.3.0.20261228143140-37f52afd18e6
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/fatih/color v1.19.0
 	github.com/fxamacker/cbor/v2 v2.9.2
