@@ -106,3 +106,18 @@ immediate success and no lookup. Without it, require UNKNOWN and the
 full four-query recovery sequence. No second dispatch is allowed. Apply
 the same diagnostic and revocation checks to both runs. Separately
 exercise the checker with a missing member of the comparison.
+
+### Library logging controls
+
+The Cocos agent already overrides the shared State and Result logger.
+Its two protobuf handlers copy the message and omit structured attributes.
+Check the reusable components separately with a capturing JSON handler
+that keeps attributes. For two private results, a failure and a denial,
+require one fixed State debug record and one fixed Result info record.
+The caller must receive the original state, bytes and error. Use the
+disabled algorithm as a local failure control through the runner and
+agent. Require their existing error and warning messages, the Failed
+lifecycle event and the error on consumer readback. No runner response
+text or extra attributes may appear on these two log records. Preserve
+the distinction between these worker diagnostics and authoritative
+execution evidence. Do not run Docker or access a provider.
