@@ -169,6 +169,7 @@ class ReferenceEvidenceTest(unittest.TestCase):
             for path, missing in [("tests.jsonl", "TestO08AdmissionAtEffectBoundary/lost_reply"),
                                   ("tests.jsonl", "TestO08AdmissionAtEffectBoundary/lost_refusal"),
                                   ("tests.jsonl", "TestO09RecoveryProcess/lost_commit|lost_refusal"),
+                                  ("tests.jsonl", "TestO09RecoveryProcess/success|lost_commit"),
                                   ("tests.jsonl", "TestO09ProcessControls/skipped"),
                                   ("tests.jsonl", "TestO09RecoveryLogControls/derived_label"),
                                   ("tests.jsonl", "TestO09DecisionPersistence/close"),

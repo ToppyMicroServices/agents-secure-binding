@@ -25,7 +25,7 @@ func TestO09RecoveryProcess(t *testing.T) {
 	}
 	for _, selection := range []string{
 		"revoked", "changed_policy", "success", "lost_reply", "lost_commit", "lost_refusal",
-		"lost_commit|lost_refusal",
+		"lost_commit|lost_refusal", "success|lost_commit",
 	} {
 		t.Run(selection, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)

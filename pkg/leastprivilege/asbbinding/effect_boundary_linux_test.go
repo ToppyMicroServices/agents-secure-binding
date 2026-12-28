@@ -208,6 +208,9 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
 			paired := scenario == "lost_commit" || scenario == lostRefusal
+			// Share the request and initial authority for both comparisons:
+			// the same decision with/without its ACK, and two lost decisions.
+			sameInput := paired || scenario == "success"
 			sink := &incrementSink{
 				path: filepath.Join(dir, "downstream"), paired: paired,
 				loseReply: paired || scenario == "lost_reply", refuse: scenario == lostRefusal,
@@ -220,7 +223,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			path := filepath.Join(dir, "journal")
 			var store *lp.SQLiteStore
 			var err error
-			if paired {
+			if sameInput {
 				if image == nil {
 					image = emptyIncrementJournal(t)
 				}
@@ -242,11 +245,11 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			// The two controls bracket every scenario, including denials.
 			var diagnostics bytes.Buffer
 			var previous *fixture
-			if paired {
+			if sameInput {
 				previous = originalFixture
 			}
 			h := incrementApp(t, store, sink, previous, &diagnostics)
-			if paired && originalFixture == nil {
+			if sameInput && originalFixture == nil {
 				originalFixture = h.f
 			}
 			before := refusedPeer(t, h)
@@ -412,11 +415,14 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				t.Fatal("receipt differs from authoritative decision")
 			}
 			sink.check(t, line, 1, queries)
-			if paired {
-				if pairedRequest != "" && (pairedRequest != digest || pairedEvidence == evidence) {
-					t.Fatal("expected same request and distinct authoritative decisions")
+			if sameInput {
+				sameDecision := pairedEvidence == evidence
+				if pairedRequest != "" && (pairedRequest != digest || sameDecision != (want == lp.ExecutionSucceeded)) {
+					t.Fatal("paired request or authoritative decision disagrees")
 				}
-				pairedRequest, pairedEvidence = digest, evidence
+				if pairedRequest == "" {
+					pairedRequest, pairedEvidence = digest, evidence
+				}
 			}
 			for _, mode := range []string{"execute", "reconcile"} {
 				if *request(mode, http.StatusOK, "") != entry {

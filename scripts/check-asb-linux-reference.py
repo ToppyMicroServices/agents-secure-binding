@@ -83,7 +83,7 @@ CORE_TESTS = {
         *cases("TestO09DecisionPersistence", "write short sync close"),
         *cases("TestO09RecoveryLogControls", "wrong_peer altered truncated unknown_field derived_label "
                "missing duplicate extra"),
-        *cases("TestO09RecoveryProcess", RECOVERY + " lost_commit|lost_refusal"),
+        *cases("TestO09RecoveryProcess", RECOVERY + " lost_commit|lost_refusal success|lost_commit"),
         *cases("TestO09ProcessControls", "missing duplicate extra coverage skipped truncated"),
     ],
     MODULE + "pkg/leastprivilege/awsiam": [
