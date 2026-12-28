@@ -209,3 +209,33 @@ per batch. Keep the new batch within 3,300 seconds plus the existing
 ```sh
 python3 -B test/cocos/run.py "$DEB_CACHE" --endurance
 ```
+
+## Classify a failed run before notification (O09-R7)
+
+At `cf5836e42f1c551bb876a82659856106882bdc88` the four serial modes
+passed. A separate three-guest wave failed with two passing guests.
+The other guest missed Ready on the second job. After the unchanged
+20-second deadline the receiver counted 63 records, one matching
+Starting, InProgress, Failed and worker warning, zero Completed, and
+a matching worker ledger. Neither long mode started. The independent
+short wave passed at that commit. These observations do not identify
+the private error, or prove that the transport dropped a notification.
+
+* Keep that failure. After a failed Ready check only, allow one signed
+  read with the current synthetic consumer and existing RPC deadline.
+  Classify a known pipe wait error separately from an unsuccessful worker,
+  an unavailable result and an unexpected answer. Return only a bounded
+  code in the private test report. Never copy an error, credential, ID or
+  payload into it. No change to ordinary telemetry. This observation
+  cannot substitute for a notification, a passing guest or a retry.
+* Require an isolated reproduction with a known failing stage before
+  changing product behavior. Use only normal synthetic local jobs and
+  controlled scheduling or a slow local writer. Check both streams,
+  a real nonzero exit, incomplete I/O, cancellation and teardown where
+  applicable. Preserve PID and user namespaces, bounded buffering,
+  completions and genuine worker and delivery failures. No extra time
+  for a Ready, RPC or shutdown and no dropping or filtering diagnostics.
+* Recheck both successful and failed controls, the pinned checkout and
+  full transcripts. Start new sustained and uninterrupted measurements
+  from zero. Preserve the original failures separately, and require
+  independent reproduction and all applicable CI at the new candidate.
