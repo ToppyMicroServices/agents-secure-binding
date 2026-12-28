@@ -140,7 +140,9 @@ def guest(root, archive, label, mode):
         failure = re.findall(r"^O09 ready_failure job=[0-9]{1,3} reason=(?:deadline|overflow|closed|mismatch) "
                              r"records=[0-9]{1,5} ledger_match=(?:true|false) starting=[0-9]{1,4} running=[0-9]{1,4} "
                              r"completed=[0-9]{1,4} failed=[0-9]{1,4} warnings=[0-9]{1,4}$", text, re.M)
-        print("failed guest", label, failure[:1], relay[:1], sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
+        private_check = re.findall(r"^O09 failed_read=(?:readable|partial|rpc|pipe-wait|not-ready|worker-exit|"
+                                   r"execution|archive|other)$", text, re.M)
+        print("failed guest", label, failure[:1], private_check[:1], relay[:1], sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
         return None
     name = f"{label[:2]}x{len(label)//2} batch_us={batches[0]}" if long_run else label
     print(f"guest {name}: {counts} ready={waits[0][0]} max_us={waits[0][1]} relay={relay} "

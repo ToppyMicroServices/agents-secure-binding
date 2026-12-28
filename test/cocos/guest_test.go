@@ -472,6 +472,9 @@ func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label b
 	*ledger = append(*ledger, choice...)
 	if reason := c.waitReady(j.id); reason != "" {
 		b, readErr := os.ReadFile("ledger")
+		// One authorized observation under the existing deadline. It cannot
+		// satisfy the failed handoff or trigger another dispatch.
+		fmt.Printf("O09 failed_read=%s\n", failedReadClass(readResult(ctx, client, j.id, ckey)))
 		fmt.Printf("O09 ready_failure job=%d reason=%s records=%d ledger_match=%t %s\n",
 			c.ready+1, reason, len(c.records), readErr == nil && bytes.Equal(b, *ledger), progress(c.records[firstRecord:], j.id))
 		t.Fatal("missing or invalid Ready")
