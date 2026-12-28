@@ -79,3 +79,8 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
 spec="$dir/CocosIngress.qnt"
 quint typecheck "$spec"
 quint test "$spec" --backend=typescript --seed=0x09
+
+# Check bounded admission, the in-flight RPC and the runner shutdown gate.
+spec="$dir/CocosRunnerQueue.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09

@@ -20,15 +20,15 @@ import (
 // Exercise the checker without a VM. These are parser controls only.
 func control(t *testing.T, unbound ...int) transcript {
 	t.Helper()
-	return synthetic(t, false, unbound...)
+	return synthetic(t, 1, unbound...)
 }
 
-func synthetic(t *testing.T, reuse bool, unbound ...int) transcript {
+func synthetic(t *testing.T, jobs int, unbound ...int) transcript {
 	t.Helper()
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	stamp := timestamppb.New(now)
-	c := transcript{reuse: reuse, start: now.Add(-time.Second), end: now.Add(time.Second)}
-	for i, v := range expected(reuse) {
+	c := transcript{jobs: jobs, start: now.Add(-time.Second), end: now.Add(time.Second)}
+	for i, v := range expected(jobs) {
 		if slices.Contains(unbound, i) {
 			v.ID = ""
 		}
@@ -126,7 +126,7 @@ func TestUnboundSetupID(t *testing.T) {
 }
 
 func TestConsecutiveTranscripts(t *testing.T) {
-	c := synthetic(t, true)
+	c := synthetic(t, 2)
 	require.Len(t, c.records, 69)
 	good, err := c.check()
 	require.NoError(t, err)
@@ -173,10 +173,27 @@ func TestConsecutiveTranscripts(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			x := synthetic(t, true)
+			x := synthetic(t, 2)
 			require.True(t, slices.ContainsFunc(x.records, change))
 			_, err := x.check()
 			require.Error(t, err)
 		})
 	}
+}
+
+func TestLoadTranscript(t *testing.T) {
+	c := synthetic(t, waveJobs)
+	require.Len(t, c.records, 35*waveJobs-1)
+	_, err := c.check()
+	require.NoError(t, err)
+	// A real but stale Ready must not stand in for the final job.
+	for _, m := range c.records {
+		if a := m.GetAgentEvent(); a.GetComputationId() == jobID(waveJobs-1) && a.Status == "Ready" {
+			a.ComputationId = nextID
+			_, err = c.check()
+			require.Error(t, err)
+			return
+		}
+	}
+	t.Fatal("missing last Ready")
 }

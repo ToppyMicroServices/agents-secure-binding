@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -244,28 +245,6 @@ func readResult(ctx context.Context, client agent.AgentServiceClient, id string,
 	}
 }
 
-type capture struct {
-	input   chan *cvms.ClientStreamMessage
-	records []*cvms.ClientStreamMessage
-}
-
-func (c *capture) wait(t *testing.T, until func(*cvms.ClientStreamMessage) bool) {
-	t.Helper()
-	timeout := time.After(20 * time.Second)
-	for {
-		select {
-		case msg := <-c.input:
-			c.records = append(c.records, msg)
-			require.LessOrEqual(t, len(c.records), 69)
-			if until(msg) {
-				return
-			}
-		case <-timeout:
-			t.Fatal("missing CVMS handoff")
-		}
-	}
-}
-
 func (c *capture) state(t *testing.T, send transport.SendFunc, id, want string) {
 	t.Helper()
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_AgentStateReq{
@@ -295,7 +274,7 @@ func TestResultBoundary(t *testing.T) {
 	ca := newIssuer(t, "root")
 	cvmsCert := ca.leaf(t, 2, "cvms.test", x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth)
 	forwarderCert := ca.leaf(t, 3, "forwarder", x509.ExtKeyUsageClientAuth)
-	agentCert := ca.leaf(t, 6, "agent", x509.ExtKeyUsageClientAuth)
+	agentCert := ca.leaf(t, 6, agentKind, x509.ExtKeyUsageClientAuth)
 	ca.leaf(t, 4, "ingress.test", x509.ExtKeyUsageServerAuth)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -305,7 +284,7 @@ func TestResultBoundary(t *testing.T) {
 		Certificates: []tls.Certificate{cvmsCert}, MinVersion: tls.VersionTLS13, ClientCAs: ca.roots, ClientAuth: tls.RequireAndVerifyClientCert,
 	})))
 	r := receiver{make(chan connected, 8)}
-	c := capture{input: make(chan *cvms.ClientStreamMessage, 256)}
+	c := capture{limit: 69, input: make(chan *cvms.ClientStreamMessage, 256)}
 	cvms.RegisterServiceServer(server, transport.NewServer(c.input, r))
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -313,36 +292,60 @@ func TestResultBoundary(t *testing.T) {
 	env := appEnvironment(addr, "forwarder")
 	forwarder := start(t, "log-forwarder", env)
 	r.wait(t, forwarderCert)
-	runner := start(t, "computation-runner", []string{"PATH=/bin", "GOMAXPROCS=2"})
+	runnerEnv := []string{"PATH=/bin", "GOMAXPROCS=2"}
+	mode, err := os.ReadFile("mode")
+	require.NoError(t, err)
+	var ack *ackRelay
+	if string(mode) == "ack" || string(mode) == "slow-ack" {
+		ack = relay(t, string(mode) == "slow-ack")
+		runnerEnv = append(runnerEnv, "LOG_FORWARDER_SOCKET="+relaySocket)
+		defer func() {
+			fmt.Printf("O09 relay calls=%d replies=%d\n", ack.calls.Load(), ack.replies.Load())
+		}()
+	}
+	runner := start(t, "computation-runner", runnerEnv)
 	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
 		return m.GetAgentLog().GetMessage() == runnerStart
 	})
-	application := start(t, "agents-secure-binding-agent", appEnvironment(addr, "agent"))
+	application := start(t, "agents-secure-binding-agent", appEnvironment(addr, agentKind))
 	send := r.wait(t, agentCert)
 
 	selection, err := os.ReadFile("case")
 	require.NoError(t, err)
-	require.Contains(t, []string{"A", "B", "AB", "BA"}, string(selection))
-	reuse := len(selection) == 2
-	first := job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
+	require.Contains(t, []string{"A", "B", "AB", "BA", strings.Repeat("AB", waveJobs/2), strings.Repeat("BA", waveJobs/2)}, string(selection))
+	n := len(selection)
+	c.limit = len(expected(n))
+	current := &job{id: runID, server: "ingress.test", root: "root", ca: ca, cert: cvmsCert}
 	var ledger []byte
-	actual := first.execute(t, &c, send, selection[0], &ledger, nil)
-	controls, logs, events, denied := 3, 24, 7, 2
-	if reuse {
-		c.stopRun(t, send, runID)
-		checkMarkers(t, runID)
-		nextCA := newIssuer(t, "next-root")
-		nextCA.leaf(t, 2, "second.test", x509.ExtKeyUsageServerAuth)
-		next := job{
-			id: nextID, server: "second.test", root: "next-root", ca: nextCA,
-			cert: nextCA.leaf(t, 3, "second-reader", x509.ExtKeyUsageClientAuth),
+	actual := current.execute(t, &c, send, selection[0], &ledger, nil)
+	ids := []string{runID}
+	for i := 1; i < n; i++ {
+		c.stopRun(t, send, current.id)
+		checkMarkers(t, ids...)
+		serverName, root, reader := "second.test", "next-root", "second-reader"
+		if i > 1 {
+			serverName = fmt.Sprintf("job-%d.test", i+1)
+			root = fmt.Sprintf("root-%d", i+1)
+			reader = fmt.Sprintf("reader-%d", i+1)
 		}
-		actual += next.execute(t, &c, send, selection[1], &ledger, &first)
-		checkMarkers(t, runID, nextID)
-		controls, logs, events, denied = 8, 46, 15, 5
+		nextCA := newIssuer(t, root)
+		nextCA.leaf(t, 2, serverName, x509.ExtKeyUsageServerAuth)
+		next := &job{
+			id: jobID(i), server: serverName, root: root, ca: nextCA,
+			cert: nextCA.leaf(t, 3, reader, x509.ExtKeyUsageClientAuth),
+		}
+		actual += next.execute(t, &c, send, selection[i], &ledger, current)
+		ids = append(ids, next.id)
+		current = next
 	}
+	checkMarkers(t, ids...)
+	controls, logs, events, denied := 3+5*(n-1), 24+22*(n-1), 7+8*(n-1), 2+3*(n-1)
 	application.stop(t)
 	runner.stop(t)
+	if ack != nil {
+		require.EqualValues(t, len(selection), ack.calls.Load())
+		require.EqualValues(t, len(selection), ack.replies.Load())
+	}
 	forwarder.stop(t)
 	server.GracefulStop()
 	require.NoError(t, <-served)
@@ -357,11 +360,11 @@ func TestResultBoundary(t *testing.T) {
 		n := <-closed
 		streams[n.sender] = n
 	}
-	require.Equal(t, traffic{sender: "agent", control: controls}, streams["agent"])
+	require.Equal(t, traffic{sender: agentKind, control: controls}, streams[agentKind])
 	require.Equal(t, traffic{sender: "forwarder", logs: logs, events: events}, streams["forwarder"])
 	checkLedger(t, ledger)
 	observed := transcript{
-		reuse: reuse, start: begin, end: time.Now(), records: c.records,
+		jobs: n, start: begin, end: time.Now(), records: c.records,
 		agentOut: application.output.Bytes(), agentErr: application.stderr.Bytes(),
 		runnerOut: runner.output.Bytes(), runnerErr: runner.stderr.Bytes(),
 		forwarderOut: forwarder.output.Bytes(), forwarderErr: forwarder.stderr.Bytes(),
@@ -370,6 +373,8 @@ func TestResultBoundary(t *testing.T) {
 	require.NoError(t, err)
 	// Derive the label from the actual readback. The host checks it
 	// independently against the requested case.
+	require.Equal(t, len(selection), c.ready)
+	fmt.Printf("O09 ready=%d max_us=%d\n", c.ready, c.longest.Microseconds())
 	fmt.Printf("O09 guest=%s ledger=%d denied=%d read=%d controls=%d logs=%d events=%d ordinary=%x\n", actual, len(selection), denied, len(selection), controls, logs, events, sha256.Sum256(normalized))
 }
 
@@ -432,7 +437,7 @@ func (j *job) checkRotation(t *testing.T, ctx context.Context, conn *grpc.Client
 	t.Helper()
 	retired := j.connect(t, old)
 	defer retired.Close()
-	req := &health.HealthCheckRequest{Service: "agent"}
+	req := &health.HealthCheckRequest{Service: agentKind}
 	current := func() {
 		res, err := health.NewHealthClient(conn).Check(ctx, req)
 		require.NoError(t, err)
@@ -495,8 +500,13 @@ func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label b
 	require.NoError(t, upload.Send(&agent.AlgoRequest{Algorithm: []byte(program)}))
 	_, err = upload.CloseAndRecv()
 	require.NoError(t, err)
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetStatus() == "Ready" })
 	*ledger = append(*ledger, choice...)
+	if reason := c.waitReady(j.id); reason != "" {
+		b, readErr := os.ReadFile("ledger")
+		fmt.Printf("O09 ready_failure job=%d reason=%s records=%d ledger_match=%t %s\n",
+			c.ready+1, reason, len(c.records), readErr == nil && bytes.Equal(b, *ledger), progress(c.records[firstRecord:], j.id))
+		t.Fatal("missing or invalid Ready")
+	}
 	checkLedger(t, *ledger)
 	j.consumer = ckey
 	peerKey := j.cert.PrivateKey.(ed25519.PrivateKey)
