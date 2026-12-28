@@ -121,3 +121,70 @@ lifecycle event and the error on consumer readback. No runner response
 text or extra attributes may appear on these two log records. Preserve
 the distinction between these worker diagnostics and authoritative
 execution evidence. Do not run Docker or access a provider.
+
+## What the checks establish
+
+| Path | Observation | Limit |
+| --- | --- | --- |
+| [Counter over mTLS](o09-reconciliation-diagnostics.md) | A separate file records an increment or an explicit refusal. After loss, only a new authorized lookup with one unambiguous answer can resolve the record. The HTTP error log has two positive controls per case. | The callback registration is a fixture. [TaskCoord and HumanRelay](o09-coordination-recovery-scope.md) have separate library controls and no identified product caller for this lookup. |
+| [S3](o08-o09-application-evidence.md#o09) | Protected receipts, real Serve wiring with a local executor, fixed outbound CLI and HTTP projections, queue pressure, a built binary and an installed service in CI. | The stopped copies establish readback. A production S3 executor has no trusted lookup for an unknown result. Local runs alone establish no journal receipt. |
+| [Human Preview](o09-human-preview-output.md) | Authorized approval and refusal with the reply delivered or lost after a local commit. A separate SQL reader observes committed changes. The client receives the recovery path. | The reader shares SQLite's failure domain. Protect both CLI streams. A receipt filename can contain a pre-decision ID and link records. This is distinct from deriving a field from a result. |
+| [Cocos](o09-cocos-result-separation.md) | Admission by the local forwarder, delivery to the configured synthetic CVMS peer, signed result reads, denials and independent worker markers. [Shutdown](o09-cocos-shutdown.md) and [concurrency](o09-cocos-ready-load.md) have distinct checks. | Worker exit and the existing failure-only diagnostic remain observable. They do not prove a §25.1 effect. The peer's mTLS identity provides no subscriber grant. There is no downstream subscriber or durable receipt implementation in the checked path. Workers must keep private data out of their own output. |
+| [Cocos observations](../integrations/cocos/cmd/agent/observations_test.go) | The registered Prometheus middleware, forwarded and local State and Result messages, and both [recording gRPC hooks](../test/cocos/observer_linux_test.go) are checked independently. | RPC status and endpoint timing remain observable. An in-memory SDK records the hooks in the test process. Default Cocos commands do not install this exporter. |
+
+[Manager](../cmd/manager/main.go) installs its own
+[Prometheus route](../manager/api/http/transport.go) and
+[OTLP/HTTP provider](../internal/runtime/tracing/tracing.go).
+It registers ManagerService. The checked S3 and Cocos commands do not send
+their receipts or stream records to this process. No manager export test
+is credited. Adding a shared process, service registration, new observer
+or downstream routing requires a new capture at that boundary.
+
+### Observed regressions
+
+* At `c4f54a0e46cba65d1992b0aeb696378eeb95ad9b` the two successful
+  payload checks passed. Both worker errors were copied into the server
+  and client span descriptions. The denied client description also had
+  free text. These were local SDK observations, with no network collector.
+  The [stats adapter](../internal/runtime/grpcstats/result.go) preserves
+  endpoint and status information for Result without giving the observer
+  message contents, trailers or free-form status details.
+* At `84414c94833e0fecf8c06e0670d1daa659edd479` the JSON logger saw four
+  state strings, both caller errors, and two copies of the disabled
+  algorithm response. The ordinary Cocos protobuf handlers had already
+  omitted attributes. The reusable [logging middleware](../agent/api/logging.go)
+  now emits the same method diagnostics as the agent. The standalone
+  [module](../integrations/cocos/go.mod) pins the fixes at
+  `37f52afd18e6e81e71f3d84ee3db6af21cdc11b9` and uses that middleware.
+
+## Replay
+
+Use a clean checkout, Linux amd64, Go 1.26.12, CGO, GNU sync, a cached
+module graph and an ordinary unprivileged account. The first two Go test
+commands also reproduce the two earlier failures at their respective
+commits. Run the [binary and authorized S3 checks](o08-o09-application-evidence.md#reproduce-offline-on-linux)
+and the [coordination controls](o09-coordination-recovery-scope.md#reproduction-and-expected-controls)
+separately. The CI check requires all named cases from the
+[reference list](../scripts/check-asb-linux-reference.py), including the
+tagged offline fixture. Skipped, missing or duplicate required cases fail.
+
+```sh
+export GOENV=off GOTOOLCHAIN=local GOTELEMETRY=off GOPROXY=off
+git show -s --format='%H %T'
+go test -race -count=1 ./test/cocos -run '^TestO09ResultObservers$'
+go test -race -count=1 ./agent ./agent/api -run '^TestO09(Read|Worker)LogBoundary$'
+go test -race -count=1 ./internal/runtime/grpcstats ./test/cocos ./cmd/computation-runner ./cmd/log-forwarder
+go vet -tags=cocos_vm ./test/cocos
+(cd integrations/cocos && GOWORK=off go test -race -count=1 ./cmd/agent)
+go test -race -count=1 ./cmd/asb-human -run '^TestPreview(BinaryRecovery|BinaryOutputControls|OutputControls|RecoveryOutput)$'
+python3 -B -m unittest discover -s scripts -p test_check_asb_linux_reference.py
+```
+
+The [VM commands](o09-cocos-ready-load.md) require the pinned Debian
+package cache. Use only the disposable guests for the guest test. The
+[Linux job](../.github/workflows/aws-s3-linux.yaml) runs the installed
+systemd test on a disposable runner. Keep the actual job result, source
+tree and binary identity together. The logging fixes change no ASB
+authorization, cryptographic operation or lifecycle transition. The
+existing Quint models concern the local queue and ingress lifetimes.
+They do not prove information-flow properties.

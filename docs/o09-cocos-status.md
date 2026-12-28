@@ -37,7 +37,10 @@ subscriber authorization and distribution policy, was identified at this
 revision. The Cocos comparison is unsupported. No CVMS event is exempted
 by assuming an authorized audience. A future check needs the real operation
 binding and delivery counts at status-only, results-only, unrelated and
-revoked subscribers. Keep shutdown delays and drain errors open separately.
+revoked subscribers. See the later checks for [local result readers](o09-cocos-result-separation.md),
+[shutdown](o09-cocos-shutdown.md), [delivery under load](o09-cocos-ready-load.md)
+and [read telemetry](o09-acceptance.md). These exercise a configured peer
+and local instrumentation. They cannot establish an external subscriber ACL.
 
 ## Fixed test criteria before implementation
 

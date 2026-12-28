@@ -101,8 +101,9 @@ The Go controls check the parser with a valid transcript in two
 orders and 17 rejected mutations. Only the Python command builds and exercises
 the three binaries in disposable guests. Do not run the guest test on the
 host. It uses real service socket paths and requires UID 1000 in /fixture.
-The agent uses the nested Makefile with GOWORK=off, which pins the v2
-dependency at `474d9955ffbc`. The runner, forwarder and CVMS server use
+The agent uses the nested Makefile with GOWORK=off. The original v2
+dependency was `474d9955ffbc`. The [integrated checks](o09-acceptance.md)
+use `37f52afd18e6`. The runner, forwarder and CVMS server use
 the checked-out workspace. The synthetic CVMS service receives messages
 through the repository server. Its test callback supplies the configuration.
 No subscriber is installed. A single ephemeral certificate has both server
