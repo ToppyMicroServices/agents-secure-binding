@@ -69,3 +69,20 @@ closing the fixture's control stream. Each two-job guest must deliver
 five zero-byte denials and both ledger entries. Require current health
 before and after the old client reports Unavailable. That transport status
 alone does not identify a TLS failure reason.
+
+## Local lifecycle check
+
+[The Quint model](../formal/quint/CocosIngress.qnt) explores two distinct
+IDs and configurations, pending requests, failed binds and uncertain stops.
+It checks closure under every input after ten steps from empty and includes
+witnesses for both outcomes of a failed close (listener live or gone).
+The model abstracts the mutex as serialization and assumes upstream
+reservation and successful backend cleanup. It covers neither liveness
+nor TLS or authorization. No protocol or cryptographic change requires
+a new Tamarin model.
+
+```sh
+quint typecheck formal/quint/CocosIngress.qnt
+quint test formal/quint/CocosIngress.qnt --backend=typescript --seed=0x09
+(cd integrations/cocos && GOWORK=off go test -race -count=1 ./cmd/agent)
+```
