@@ -19,6 +19,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -137,28 +139,11 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 				if i == 0 {
 					first = audit
 					authority.check(t, first, state)
+					h.checkCollectorDenied(t)
 				}
 				if audit != first || (response.Execution != nil && audit != *response.Execution) {
 					t.Fatal("protected record changed or disagreed with the HTTP receipt")
 				}
-			}
-			// A collector normally uses GET. Check both that request and
-			// POST, the only method routed by the application.
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+h.config.Listen+"/metrics", http.NoBody)
-			if err != nil {
-				t.Fatal(err)
-			}
-			res, err := h.client.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			body, err := io.ReadAll(io.LimitReader(res.Body, 1024))
-			_ = res.Body.Close()
-			if err != nil || res.StatusCode != http.StatusMethodNotAllowed || string(body) != `{"error":"method_not_allowed"}`+"\n" {
-				t.Fatal("unexpected GET metrics response")
-			}
-			if status, raw, _ := h.post(t, "/metrics", struct{}{}); status != http.StatusNotFound || string(raw) != `{"error":"not_found"}`+"\n" {
-				t.Fatal("unexpected POST metrics response")
 			}
 			stop()
 			<-done
@@ -184,6 +169,55 @@ func TestO09AuthorizedServeDiagnostics(t *testing.T) {
 	if len(observed) != 3 || success != lost || success.request != refused.request ||
 		success.decision == refused.decision || success.diagnostic != refused.diagnostic {
 		t.Fatal("incomplete pair, inconsistent effect controls or different ordinary diagnostics")
+	}
+}
+
+// Transport trust and knowledge of the operation are insufficient to
+// collect a receipt. No ASB proof is supplied. An authorized query follows
+// on the same fixture, and the dispatch and protected record are rechecked.
+func (h *liveProduct) checkCollectorDenied(t *testing.T) {
+	t.Helper()
+	c := h.challenge(t, "reconcile", h.operation)
+	query := asbbinding.HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: h.operation}
+	for _, tc := range []struct {
+		method, path string
+		body         io.Reader
+		status       int
+		code         string
+	}{
+		{http.MethodPost, "/reconcile", bytes.NewReader(liveJSON(t, query)), http.StatusForbidden, "authorization_denied"},
+		{http.MethodGet, "/metrics", http.NoBody, http.StatusMethodNotAllowed, "method_not_allowed"},
+		{http.MethodPost, "/metrics", bytes.NewReader([]byte("{}")), http.StatusNotFound, "not_found"},
+		{http.MethodPost, "/v1/traces", bytes.NewReader([]byte("{}")), http.StatusNotFound, "not_found"},
+	} {
+		req, err := http.NewRequestWithContext(h.ctx, tc.method, "https://"+h.config.Listen+tc.path, tc.body)
+		if err != nil {
+			t.Fatal("cannot prepare local collector request")
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Encoding", "identity")
+		start := time.Now().Truncate(time.Second)
+		res, err := h.client.Do(req)
+		if err != nil {
+			t.Fatal("collector request did not reach the service")
+		}
+		body, err := io.ReadAll(io.LimitReader(res.Body, 1024))
+		closeErr := res.Body.Close()
+		want := `{"error":"` + tc.code + `"}` + "\n"
+		date := res.Header.Get("Date")
+		when, dateErr := http.ParseTime(date)
+		headers := http.Header{
+			"Date": {date}, "Cache-Control": {"no-store"}, "Content-Type": {"application/json"},
+			"Content-Length": {strconv.Itoa(len(want))}, "X-Content-Type-Options": {"nosniff"},
+		}
+		if tc.method == http.MethodGet {
+			headers.Set("Allow", http.MethodPost)
+		}
+		if err != nil || closeErr != nil || res.StatusCode != tc.status || string(body) != want ||
+			dateErr != nil || date != when.UTC().Format(http.TimeFormat) || when.Before(start) || when.After(time.Now()) ||
+			!reflect.DeepEqual(res.Header, headers) || len(res.Trailer) != 0 || len(res.TransferEncoding) != 0 {
+			t.Fatalf("unexpected collector response on %s %s (HTTP %d)", tc.method, tc.path, res.StatusCode)
+		}
 	}
 }
 

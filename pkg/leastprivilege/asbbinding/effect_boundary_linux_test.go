@@ -33,6 +33,7 @@ type incrementSink struct {
 	loseReply           bool
 	paired, refuse      bool
 	dispatches, queries atomic.Int32
+	synced, lost        atomic.Int32
 }
 
 func (s *incrementSink) execute(_ context.Context, id string, request lp.Request, solution lp.Solution) (lp.EffectResult, error) {
@@ -55,11 +56,28 @@ func (s *incrementSink) execute(_ context.Context, id string, request lp.Request
 	if err != nil {
 		return lp.EffectResult{}, err
 	}
-	_, writeErr := f.WriteString(line)
+	return s.replyAfterAppend(f, line)
+}
+
+type decisionFile interface {
+	io.StringWriter
+	Sync() error
+	Close() error
+}
+
+// A line may be visible even if Sync or Close failed. Never count that
+// as a successful append followed by a deliberately lost acknowledgement.
+func (s *incrementSink) replyAfterAppend(f decisionFile, line string) (lp.EffectResult, error) {
+	n, writeErr := f.WriteString(line)
+	if n != len(line) && writeErr == nil {
+		writeErr = io.ErrShortWrite
+	}
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return lp.EffectResult{}, err
 	}
+	s.synced.Add(1)
 	if s.loseReply {
+		s.lost.Add(1)
 		return lp.EffectResult{}, errors.New("synthetic acknowledgement lost")
 	}
 	if s.refuse {
@@ -114,9 +132,15 @@ func (s *incrementSink) check(t *testing.T, line string, count, queries int) {
 	}
 	b, err := os.ReadFile(s.path)
 	r, refusalErr := os.ReadFile(s.path + ".refused")
+	lost := 0
+	if s.loseReply {
+		lost = count
+	}
 	if err != nil || refusalErr != nil || string(b) != effects || string(r) != refusals ||
+		int(s.synced.Load()) != count || int(s.lost.Load()) != lost ||
 		int(s.dispatches.Load()) != count || int(s.queries.Load()) != queries {
-		t.Fatalf("unexpected effect boundary: dispatches=%d queries=%d", s.dispatches.Load(), s.queries.Load())
+		t.Fatalf("unexpected effect boundary: dispatches=%d queries=%d synced=%d lost=%d",
+			s.dispatches.Load(), s.queries.Load(), s.synced.Load(), s.lost.Load())
 	}
 }
 
@@ -402,6 +426,68 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 					t.Fatal("terminal readback changed the stored record")
 				}
 				sink.check(t, line, 1, queries)
+			}
+			// A fresh, correctly bound proof does not authorize a read
+			// after current policy has revoked the original mandate.
+			c := h.challenge(t, h.client, "reconcile")
+			input := HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: op, Proof: h.proof(t, c, nil)}
+			if err := h.f.policies.Revoke(m.ID); err != nil {
+				t.Fatal(err)
+			}
+			status, raw, _ := h.post(t, h.client, "/reconcile", input)
+			if status != http.StatusForbidden || string(raw) != `{"error":"authorization_denied"}`+"\n" {
+				t.Fatal("unexpected terminal read response after revocation")
+			}
+			if persisted, err := store.Lookup(ctx, op.ID, digest); err != nil || persisted != entry {
+				t.Fatal("revoked read changed the terminal record")
+			}
+			sink.check(t, line, 1, queries)
+		})
+	}
+}
+
+type decisionProbe struct {
+	writeErr, syncErr, closeErr error
+	short                       bool
+	calls                       string
+}
+
+func (p *decisionProbe) WriteString(s string) (int, error) {
+	p.calls += "write"
+	if p.short || p.writeErr != nil {
+		return len(s) - 1, p.writeErr
+	}
+	return len(s), nil
+}
+
+func (p *decisionProbe) Sync() error {
+	p.calls += "/sync"
+	return p.syncErr
+}
+
+func (p *decisionProbe) Close() error {
+	p.calls += "/close"
+	return p.closeErr
+}
+
+func TestO09DecisionPersistence(t *testing.T) {
+	fault := errors.New("synthetic persistence failure")
+	for _, tc := range []struct {
+		name string
+		file decisionProbe
+		want error
+	}{
+		{"write", decisionProbe{writeErr: fault}, fault},
+		{"short", decisionProbe{short: true}, io.ErrShortWrite},
+		{"sync", decisionProbe{syncErr: fault}, fault},
+		{"close", decisionProbe{closeErr: fault}, fault},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := incrementSink{loseReply: true}
+			got, err := s.replyAfterAppend(&tc.file, "synthetic decision\n")
+			if !errors.Is(err, tc.want) || got != (lp.EffectResult{}) || tc.file.calls != "write/sync/close" ||
+				s.synced.Load() != 0 || s.lost.Load() != 0 {
+				t.Fatal("storage failure misclassified as a committed decision or lost reply")
 			}
 		})
 	}

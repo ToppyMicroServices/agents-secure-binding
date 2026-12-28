@@ -647,6 +647,9 @@ func TestOfflineProductO09Diagnostics(t *testing.T) {
 	stop := h.startCaptured(t, 10*time.Second, &stdout, &stderr)
 	capability := h.authorize(t, solution)
 	for _, mode := range []string{"execute", "execute", "reconcile"} {
+		if mode == "reconcile" {
+			h.checkCollectorDenied(t)
+		}
 		status, response := h.requestO09(t, mode, capability)
 		if status != http.StatusConflict || response.Error != "outcome_unknown" || response.State != lp.ExecutionUnknown || response.Execution != nil {
 			t.Fatal("expected unresolved synthetic operation")
@@ -716,6 +719,7 @@ func checkO09RetainedResults(t *testing.T, h *liveProduct, capability lp.Capabil
 			t.Fatal("synthetic journal completion failed")
 		}
 		serve(func() {
+			h.checkCollectorDenied(t)
 			for _, mode := range []string{"execute", "reconcile"} {
 				status, response := h.requestO09(t, mode, capability)
 				if status != http.StatusOK || response.Error != "" || response.Execution == nil || *response.Execution != want {
