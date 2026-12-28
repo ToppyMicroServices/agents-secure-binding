@@ -1105,7 +1105,8 @@ func (as *agentService) runComputationForContext(expectedCtx context.Context, st
 		}
 		as.runError = runErr
 		if runErr != nil {
-			as.logger.Warn("failed to run computation", "error", runErr)
+			// Keep the detailed error for Result consumers only.
+			as.logger.Warn("failed to run computation")
 			as.publishEvent(Failed.String())(state)
 			as.sm.SendEvent(RunFailed)
 			return

@@ -28,13 +28,12 @@ func LoggingMiddleware(svc agent.Service, logger *slog.Logger) agent.Service {
 	return &loggingMiddleware{logger, svc}
 }
 
-// State implements agent.Service.
-func (lm *loggingMiddleware) State() (state string) {
-	defer func(begin time.Time) {
-		message := fmt.Sprintf("Method State took %s to complete with state %s", time.Since(begin), state)
-		lm.logger.Debug(message)
-	}(time.Now())
-	return lm.svc.State()
+// Readback belongs to the caller. Keep the operation diagnostic independent
+// of the state, response size and any worker or authorization error.
+func (lm *loggingMiddleware) State() string {
+	state := lm.svc.State()
+	lm.logger.Debug("Method State completed")
+	return state
 }
 
 // InitComputation implements agent.Service.
@@ -91,17 +90,10 @@ func (lm *loggingMiddleware) Data(ctx context.Context, dataset agent.Dataset) (e
 	return lm.svc.Data(ctx, dataset)
 }
 
-func (lm *loggingMiddleware) Result(ctx context.Context) (response []byte, err error) {
-	defer func(begin time.Time) {
-		message := fmt.Sprintf("Method Result took %s to complete", time.Since(begin))
-		if err != nil {
-			lm.logger.Warn(fmt.Sprintf("%s with error: %s", message, err))
-			return
-		}
-		lm.logger.Info(fmt.Sprintf("%s without errors", message))
-	}(time.Now())
-
-	return lm.svc.Result(ctx)
+func (lm *loggingMiddleware) Result(ctx context.Context) ([]byte, error) {
+	data, err := lm.svc.Result(ctx)
+	lm.logger.Info("Method Result completed")
+	return data, err
 }
 
 func (lm *loggingMiddleware) Attestation(ctx context.Context, reportData [vtpm.SEVNonce]byte, nonce [vtpm.Nonce]byte, attType attestation.PlatformType) (response []byte, err error) {
