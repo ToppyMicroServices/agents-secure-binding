@@ -175,7 +175,7 @@ are unchanged. No Tamarin result is claimed.
 
 ```sh
 go test -race -count=1 ./agent ./agent/statemachine
-go test -race -count=50 ./agent ./agent/statemachine -run '^Test(FirstManifestOnce|Synchronous.*|Stop(ReadyBeforeReceiverRuns|JoinsOldDiagnostic|DoesNotRestartCanceledParent|CancelsAutomaticResourcePullBeforeServiceLock|FailurePreservesCanceledLifecycleUntilTeardownConfirmed|ComputationConcurrent)|LateRunnerResponseCannotModifyNextComputation)$'
+go test -race -count=50 ./agent ./agent/statemachine -run '^Test(InvalidTransition|FirstManifestOnce|Synchronous.*|Stop(ReadyBeforeReceiverRuns|JoinsOldDiagnostic|DoesNotRestartCanceledParent|CancelsAutomaticResourcePullBeforeServiceLock|FailurePreservesCanceledLifecycleUntilTeardownConfirmed|ComputationConcurrent)|LateRunnerResponseCannotModifyNextComputation)$'
 quint typecheck formal/quint/CocosLifecycle.qnt
 quint test formal/quint/CocosLifecycle.qnt --backend=typescript --seed=0x09
 ```

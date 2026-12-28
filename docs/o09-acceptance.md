@@ -76,8 +76,9 @@ power loss. Deployment owners need independent evidence for those boundaries.
 
 Use synthetic data, private temporary storage, local sockets and NIC-less
 guests. Do not run live provider tests or use a shared host service manager.
-No production state transition, authorization or cryptographic change is
-planned. Prior bounded models cover their stated assumptions only.
+The initial plan preserved all state transitions. A failed sustained VM
+wave added the [R5 stop handoff](o09-cocos-ready-load.md#immediate-state-after-a-successful-stop-o09-r5)
+as a separate requirement. Keep authorization and cryptography unchanged.
 
 ### Additional gRPC observation
 
@@ -157,8 +158,14 @@ or downstream routing requires a new capture at that boundary.
   algorithm response. The ordinary Cocos protobuf handlers had already
   omitted attributes. The reusable [logging middleware](../agent/api/logging.go)
   now emits the same method diagnostics as the agent. The standalone
-  [module](../integrations/cocos/go.mod) pins the fixes at
-  `37f52afd18e6e81e71f3d84ee3db6af21cdc11b9` and uses that middleware.
+  [module](../integrations/cocos/go.mod) uses that middleware. Its
+  first pin was `37f52afd18e6e81e71f3d84ee3db6af21cdc11b9`.
+* The stock VM receiver rejected a state immediately after successful
+  stop. The [R5 controls](o09-cocos-ready-load.md#controlled-result-and-repair)
+  reproduced two ordering defects. The standalone pin at
+  `d24250260beccf6d34a58c4ebbfc865763395d1a` includes the synchronous
+  handoff and a stricter test of the separate legacy constructor. That
+  test previously accepted a context deadline as a transition error.
 
 ## Replay
 
@@ -187,7 +194,7 @@ The [VM commands](o09-cocos-ready-load.md) require the pinned Debian
 package cache. Use only the disposable guests for the guest test. The
 [Linux job](../.github/workflows/aws-s3-linux.yaml) runs the installed
 systemd test on a disposable runner. Keep the actual job result, source
-tree and binary identity together. The logging fixes change no ASB
-authorization, cryptographic operation or lifecycle transition. The
-existing Quint models concern the local queue and ingress lifetimes.
-They do not prove information-flow properties.
+tree and binary identity together. The Cocos handoff preserves the legal
+state sequence and changes when it is committed. The Quint checks cover
+the queue, ingress and local handoff. They do not prove information flow.
+No ASB authorization or cryptographic operation changed.
