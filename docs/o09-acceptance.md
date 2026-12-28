@@ -93,3 +93,16 @@ metric dimensions. Fail if either side disappears. Establish a failing
 observation before any product edit. The default commands install no
 collector for these hooks. A recording SDK in the test does not prove an
 export in a running deployment.
+
+### Same decision with and without the acknowledgement
+
+Keep the six separate recovery processes and the combined lost-commit
+and lost-refusal process. Add an eighth observation for the ordinary
+success and lost-commit cases in one process. Start each with a fresh
+copy of the same closed database and the original authority and keys.
+Require the same operation, request, one successfully synchronized
+increment and identical final evidence. With the acknowledgement, require
+immediate success and no lookup. Without it, require UNKNOWN and the
+full four-query recovery sequence. No second dispatch is allowed. Apply
+the same diagnostic and revocation checks to both runs. Separately
+exercise the checker with a missing member of the comparison.
