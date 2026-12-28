@@ -65,7 +65,8 @@ def build(root, image):
         subprocess.run(cmd, env=env, check=True)
 
 
-def guest(root, image, label):
+def guest(root, image, label, mode):
+    (image / "fixture/mode").write_text(mode)
     (image / "fixture/case").write_text(label)
     archive = image.parent / "initramfs"
     paths = [str(p.relative_to(image)) for p in sorted(image.rglob("*"))]
@@ -83,10 +84,14 @@ def guest(root, image, label):
                             stderr=subprocess.STDOUT, env={"PATH": "/usr/bin:/bin",
                             "LD_LIBRARY_PATH": str(usr / "lib/x86_64-linux-gnu")}, check=True)
     text = result.stdout.decode(errors="replace").replace("\r", "")
+    relay = re.findall(r"^O09 relay calls=([0-9]{1,4}) replies=([0-9]{1,4})$", text, re.M)
+    want_relay = [("1", "1")] if mode in ("ack", "slow-ack") else []
+    waits = re.findall(r"^O09 ready=([0-9]{1,3}) max_us=([0-9]{1,8})$", text, re.M)
     counts = ("ledger=1 denied=2 read=1 controls=3 logs=24 events=7" if len(label) == 1
               else "ledger=2 denied=5 read=2 controls=8 logs=46 events=15")
     receipts = re.findall(r"^O09 guest=([AB]+) " + counts + r" ordinary=([0-9a-f]{64})$", text, re.M)
     if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
+            or relay != want_relay or len(waits) != 1 or int(waits[0][0]) != len(label)
             or text.count("O09 guest=") != 1
             or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
         # Never print unvalidated guest data. Report fixed test locations.
@@ -95,23 +100,28 @@ def guest(root, image, label):
                              r"missing or changed record [0-9]{1,2}|"
                              r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
                              r"extra or changed envelope field|record count|single-use ingress reused", text)
-        print("failed guest", label, sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
+        failure = re.findall(r"^O09 ready_failure job=[0-9]{1,3} reason=(?:deadline|overflow|closed|mismatch) "
+                             r"records=[0-9]{1,4} ledger_match=(?:true|false) starting=[0-9]{1,4} running=[0-9]{1,4} "
+                             r"completed=[0-9]{1,4} failed=[0-9]{1,4} warnings=[0-9]{1,4}$", text, re.M)
+        print("failed guest", label, failure[:1], relay[:1], sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
         return None
+    print(f"ready={waits[0][0]} max_us={waits[0][1]} relay={relay}", flush=True)
     print(f"guest {label}: {counts} ordinary={receipts[0][1]}", flush=True)
     return receipts[0][1]
 
 
 if __name__ == "__main__":
-    reuse = sys.argv[2:] == ["--reuse"]
-    if (len(sys.argv) != 2 and not reuse) or Path.cwd() != here.parents[1]:
-        sys.exit("Run python3 test/cocos/run.py DEB_CACHE [--reuse] at the repository root")
+    mode = sys.argv[2][2:] if len(sys.argv) == 3 and sys.argv[2] in ("--reuse", "--ack", "--slow-ack") else ""
+    reuse = mode == "reuse"
+    if (len(sys.argv) != 2 and not mode) or Path.cwd() != here.parents[1]:
+        sys.exit("Run python3 test/cocos/run.py DEB_CACHE [--reuse|--ack|--slow-ack] at the repository root")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tools = prepare(Path(sys.argv[1]).resolve(), work)
         os.umask(0o022)
         build(tools, work / "image")
-        left = guest(tools, work / "image", "AB" if reuse else "A")
-        right = guest(tools, work / "image", "BA" if reuse else "B")
+        left = guest(tools, work / "image", "AB" if reuse else "A", mode)
+        right = guest(tools, work / "image", "BA" if reuse else "B", mode)
         if left is None or right is None:
             sys.exit("guest checks failed or missing")
         if left != right:

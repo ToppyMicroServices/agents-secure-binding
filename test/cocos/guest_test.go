@@ -244,28 +244,6 @@ func readResult(ctx context.Context, client agent.AgentServiceClient, id string,
 	}
 }
 
-type capture struct {
-	input   chan *cvms.ClientStreamMessage
-	records []*cvms.ClientStreamMessage
-}
-
-func (c *capture) wait(t *testing.T, until func(*cvms.ClientStreamMessage) bool) {
-	t.Helper()
-	timeout := time.After(20 * time.Second)
-	for {
-		select {
-		case msg := <-c.input:
-			c.records = append(c.records, msg)
-			require.LessOrEqual(t, len(c.records), 69)
-			if until(msg) {
-				return
-			}
-		case <-timeout:
-			t.Fatal("missing CVMS handoff")
-		}
-	}
-}
-
 func (c *capture) state(t *testing.T, send transport.SendFunc, id, want string) {
 	t.Helper()
 	require.NoError(t, send(&cvms.ServerStreamMessage{Message: &cvms.ServerStreamMessage_AgentStateReq{
@@ -305,7 +283,7 @@ func TestResultBoundary(t *testing.T) {
 		Certificates: []tls.Certificate{cvmsCert}, MinVersion: tls.VersionTLS13, ClientCAs: ca.roots, ClientAuth: tls.RequireAndVerifyClientCert,
 	})))
 	r := receiver{make(chan connected, 8)}
-	c := capture{input: make(chan *cvms.ClientStreamMessage, 256)}
+	c := capture{limit: 69, input: make(chan *cvms.ClientStreamMessage, 256)}
 	cvms.RegisterServiceServer(server, transport.NewServer(c.input, r))
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -313,7 +291,18 @@ func TestResultBoundary(t *testing.T) {
 	env := appEnvironment(addr, "forwarder")
 	forwarder := start(t, "log-forwarder", env)
 	r.wait(t, forwarderCert)
-	runner := start(t, "computation-runner", []string{"PATH=/bin", "GOMAXPROCS=2"})
+	runnerEnv := []string{"PATH=/bin", "GOMAXPROCS=2"}
+	mode, err := os.ReadFile("mode")
+	require.NoError(t, err)
+	var ack *ackRelay
+	if string(mode) == "ack" || string(mode) == "slow-ack" {
+		ack = relay(t, string(mode) == "slow-ack")
+		runnerEnv = append(runnerEnv, "LOG_FORWARDER_SOCKET="+relaySocket)
+		defer func() {
+			fmt.Printf("O09 relay calls=%d replies=%d\n", ack.calls.Load(), ack.replies.Load())
+		}()
+	}
+	runner := start(t, "computation-runner", runnerEnv)
 	c.wait(t, func(m *cvms.ClientStreamMessage) bool {
 		return m.GetAgentLog().GetMessage() == runnerStart
 	})
@@ -343,6 +332,10 @@ func TestResultBoundary(t *testing.T) {
 	}
 	application.stop(t)
 	runner.stop(t)
+	if ack != nil {
+		require.EqualValues(t, len(selection), ack.calls.Load())
+		require.EqualValues(t, len(selection), ack.replies.Load())
+	}
 	forwarder.stop(t)
 	server.GracefulStop()
 	require.NoError(t, <-served)
@@ -370,6 +363,8 @@ func TestResultBoundary(t *testing.T) {
 	require.NoError(t, err)
 	// Derive the label from the actual readback. The host checks it
 	// independently against the requested case.
+	require.Equal(t, len(selection), c.ready)
+	fmt.Printf("O09 ready=%d max_us=%d\n", c.ready, c.longest.Microseconds())
 	fmt.Printf("O09 guest=%s ledger=%d denied=%d read=%d controls=%d logs=%d events=%d ordinary=%x\n", actual, len(selection), denied, len(selection), controls, logs, events, sha256.Sum256(normalized))
 }
 
@@ -495,8 +490,13 @@ func (j *job) execute(t *testing.T, c *capture, send transport.SendFunc, label b
 	require.NoError(t, upload.Send(&agent.AlgoRequest{Algorithm: []byte(program)}))
 	_, err = upload.CloseAndRecv()
 	require.NoError(t, err)
-	c.wait(t, func(m *cvms.ClientStreamMessage) bool { return m.GetAgentEvent().GetStatus() == "Ready" })
 	*ledger = append(*ledger, choice...)
+	if reason := c.waitReady(j.id); reason != "" {
+		b, readErr := os.ReadFile("ledger")
+		fmt.Printf("O09 ready_failure job=%d reason=%s records=%d ledger_match=%t %s\n",
+			c.ready+1, reason, len(c.records), readErr == nil && bytes.Equal(b, *ledger), progress(c.records[firstRecord:], j.id))
+		t.Fatal("missing or invalid Ready")
+	}
 	checkLedger(t, *ledger)
 	j.consumer = ckey
 	peerKey := j.cert.PrivateKey.(ed25519.PrivateKey)
