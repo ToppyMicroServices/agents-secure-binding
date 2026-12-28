@@ -122,7 +122,7 @@ def guest(root, archive, label, mode):
         reasons = re.findall(r"only unbound setup IDs at records \[(?:15|16|15 16)\]|"
                              r"missing or changed record [0-9]{1,3}|CVMS handoff (?:closed|overflow|deadline)|"
                              r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
-                             r"extra or changed envelope field|record count|single-use ingress reused", text)
+                             r"no authenticated CVMS stream|extra or changed envelope field|record count|single-use ingress reused", text)
         failure = re.findall(r"^O09 ready_failure job=[0-9]{1,3} reason=(?:deadline|overflow|closed|mismatch) "
                              r"records=[0-9]{1,4} ledger_match=(?:true|false) starting=[0-9]{1,4} running=[0-9]{1,4} "
                              r"completed=[0-9]{1,4} failed=[0-9]{1,4} warnings=[0-9]{1,4}$", text, re.M)
