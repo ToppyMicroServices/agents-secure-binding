@@ -132,12 +132,13 @@ def guest(root, archive, label, mode):
             or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
         # Never print unvalidated guest data. Report fixed test locations.
         sites = re.findall(r"(?:guest|transcript)_test\.go:\d+", text)
+        # The longest batch has 15,679 records. Never print a prefix of a longer number.
         reasons = re.findall(r"only unbound setup IDs at records \[(?:15|16|15 16)\]|"
-                             r"missing or changed record [0-9]{1,3}|CVMS handoff (?:closed|overflow|deadline)|"
+                             r"missing or changed record [0-9]{1,5}(?![0-9])|CVMS handoff (?:closed|overflow|deadline)|"
                              r"(?:agent|runner|forwarder) stdout/stderr mismatch|bad elapsed slot|"
                              r"no authenticated CVMS stream|extra or changed envelope field|record count|single-use ingress reused", text)
         failure = re.findall(r"^O09 ready_failure job=[0-9]{1,3} reason=(?:deadline|overflow|closed|mismatch) "
-                             r"records=[0-9]{1,4} ledger_match=(?:true|false) starting=[0-9]{1,4} running=[0-9]{1,4} "
+                             r"records=[0-9]{1,5} ledger_match=(?:true|false) starting=[0-9]{1,4} running=[0-9]{1,4} "
                              r"completed=[0-9]{1,4} failed=[0-9]{1,4} warnings=[0-9]{1,4}$", text, re.M)
         print("failed guest", label, failure[:1], relay[:1], sorted(set(sites)), sorted(set(reasons)), file=sys.stderr)
         return None
