@@ -15,7 +15,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -38,7 +37,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	health "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 )
@@ -204,44 +202,6 @@ func (c *child) stop(t *testing.T) {
 		require.NoError(t, err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("shutdown timeout")
-	}
-}
-
-func identity(t *testing.T) ([]byte, ed25519.PrivateKey) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	require.NoError(t, err)
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	require.NoError(t, err)
-	return der, priv
-}
-
-func request(ctx context.Context, id string, key ed25519.PrivateKey, role auth.UserRole, method string) context.Context {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-	nonce := rand.Text()
-	payload := auth.SignaturePayload(instance, id, role, method, now, nonce)
-	return metadata.AppendToOutgoingContext(ctx,
-		auth.SignatureMetadataKey, base64.StdEncoding.EncodeToString(ed25519.Sign(key, payload)),
-		auth.SignatureTimestampMetadataKey, now, auth.SignatureNonceMetadataKey, nonce)
-}
-
-func readResult(ctx context.Context, client agent.AgentServiceClient, id string, key ed25519.PrivateKey) ([]byte, error) {
-	stream, err := client.Result(request(ctx, id, key, auth.ConsumerRole, agent.AgentService_Result_FullMethodName), &agent.ResultRequest{})
-	if err != nil {
-		return nil, err
-	}
-	var result []byte
-	for {
-		part, err := stream.Recv()
-		if err == io.EOF {
-			return result, nil
-		}
-		if err != nil {
-			return result, err
-		}
-		if len(result)+len(part.File) > 65536 {
-			return nil, fmt.Errorf("unexpected result size")
-		}
-		result = append(result, part.File...)
 	}
 }
 
