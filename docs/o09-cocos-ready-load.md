@@ -121,3 +121,27 @@ measurement is worker CPU time. A failed wave stops the experiment.
 This exercises repeated startup, rotation and shutdown under sustained
 load. It does not measure a single 30-minute process or establish a
 guarantee for unbounded load, retention, or downstream readers.
+
+## Immediate state after a successful stop (O09-R5)
+
+Freeze before the new control. At
+`40dd41a13d3eba8865489b54b56d0b6c700b3d00` the serial reuse and delayed
+reply pairs passed. The first sustained wave failed (exit 1). Two guests
+completed 16 jobs each. One rejected the state immediately after a
+successful stop reply at [the receiver](../test/cocos/guest_test.go)
+lines 213, 216, 283 and 373. The bounded failure record does not tell us
+the actual state, the ordinal or which interleaving occurred.
+
+* Delay the state loop across initialization in a local control. A new
+  service and a successful stop must expose ReceivingManifest immediately.
+  The next valid manifest must advance exactly once, even if no receiver
+  is scheduled at send time. Keep the first upload and result transitions.
+  A failed stop cannot create a new lifetime. Reject stale work. Preserve
+  cancellation of the old computation under the old diagnostic identity
+  before clearing it. Errors and timeouts must remain observable.
+* Establish a failing control before repair. Check the local transition
+  model, race tests, existing shutdown and retry controls, standalone
+  module identity and the unchanged VM receiver. Do not insert an extra
+  poll or extend a delay. Repeat R1–R4 including a fresh 1,800 s overlap
+  run from zero. Count all failures and require independent verification.
+  These controls do not reconstruct the original guest schedule.
