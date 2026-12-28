@@ -4,10 +4,14 @@
 package asbbinding
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	lp "github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/leastprivilege"
 )
@@ -26,6 +31,7 @@ type incrementSink struct {
 	path                string
 	mandate             lp.Mandate
 	loseReply           bool
+	paired, refuse      bool
 	dispatches, queries atomic.Int32
 }
 
@@ -39,11 +45,16 @@ func (s *incrementSink) execute(_ context.Context, id string, request lp.Request
 	if err != nil {
 		return lp.EffectResult{}, err
 	}
-	f, err := os.OpenFile(s.path, os.O_WRONLY|os.O_APPEND, 0)
+	path, line := s.path, id+" "+digest+"\n"
+	if s.refuse {
+		// A separate positive refusal record is required. An empty
+		// increment file alone cannot establish that nothing happened.
+		path, line = s.path+".refused", "refused "+line
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		return lp.EffectResult{}, err
 	}
-	line := id + " " + digest + "\n"
 	_, writeErr := f.WriteString(line)
 	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return lp.EffectResult{}, err
@@ -51,37 +62,69 @@ func (s *incrementSink) execute(_ context.Context, id string, request lp.Request
 	if s.loseReply {
 		return lp.EffectResult{}, errors.New("synthetic acknowledgement lost")
 	}
+	if s.refuse {
+		return lp.EffectResult{State: lp.ExecutionFailed, EvidenceDigest: testDigest(line)}, nil
+	}
 	return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest(line)}, nil
 }
 
 func (s *incrementSink) reconcile(_ context.Context, record lp.ExecutionRecord, request lp.Request) (lp.EffectResult, error) {
-	if s.queries.Add(1) == 1 {
+	query := s.queries.Add(1)
+	if query == 1 {
 		return lp.EffectResult{}, errors.New("synthetic downstream temporarily unavailable")
 	}
 	digest, err := lp.DigestExecution(record.OperationID, s.mandate, request)
 	if err != nil || digest != record.RequestDigest {
 		return lp.EffectResult{}, lp.ErrBinding
 	}
-	b, err := os.ReadFile(s.path)
-	if err != nil || string(b) != record.OperationID+" "+digest+"\n" {
+	line := record.OperationID + " " + digest + "\n"
+	increments, err := os.ReadFile(s.path)
+	if err != nil {
 		return lp.EffectResult{}, lp.ErrOutcomeUnknown
 	}
-	return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest(string(b))}, nil
+	refusals, err := os.ReadFile(s.path + ".refused")
+	if err != nil {
+		return lp.EffectResult{}, lp.ErrOutcomeUnknown
+	}
+	// Change only the lookup view, never either file. Derive the
+	// response from the visible evidence, without consulting s.refuse.
+	if s.paired {
+		switch query {
+		case 2:
+			increments, refusals = nil, nil
+		case 3:
+			increments, refusals = []byte(line), []byte("refused "+line)
+		}
+	}
+	switch {
+	case string(increments) == line && len(refusals) == 0:
+		return lp.EffectResult{State: lp.ExecutionSucceeded, EvidenceDigest: testDigest(string(increments))}, nil
+	case len(increments) == 0 && string(refusals) == "refused "+line:
+		return lp.EffectResult{State: lp.ExecutionFailed, EvidenceDigest: testDigest(string(refusals))}, nil
+	default:
+		return lp.EffectResult{}, lp.ErrOutcomeUnknown
+	}
 }
 
 func (s *incrementSink) check(t *testing.T, line string, count, queries int) {
 	t.Helper()
+	effects, refusals := strings.Repeat(line, count), ""
+	if s.refuse {
+		effects, refusals = "", strings.Repeat("refused "+line, count)
+	}
 	b, err := os.ReadFile(s.path)
-	if err != nil || string(b) != strings.Repeat(line, count) || int(s.dispatches.Load()) != count || int(s.queries.Load()) != queries {
-		t.Fatalf("unexpected effect boundary: dispatches=%d bytes=%d queries=%d err=%v", s.dispatches.Load(), len(b), s.queries.Load(), err)
+	r, refusalErr := os.ReadFile(s.path + ".refused")
+	if err != nil || refusalErr != nil || string(b) != effects || string(r) != refusals ||
+		int(s.dispatches.Load()) != count || int(s.queries.Load()) != queries {
+		t.Fatalf("unexpected effect boundary: dispatches=%d queries=%d", s.dispatches.Load(), s.queries.Load())
 	}
 }
 
-// On restart only the operator's configuration, keys and the two on-disk
-// stores survive. The service, handler, challenges and TLS connection are new.
-func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, previous *fixture) *httpFixture {
+// The service, handler, challenges and TLS connection are new on restart.
+// The operator configuration, keys, SQLite and downstream files survive.
+func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, previous *fixture, out io.Writer) *httpFixture {
 	t.Helper()
-	return newHTTPFixture(t, func(f *fixture, c *HTTPConfig) {
+	return newHTTPFixtureWithLog(t, out, func(f *fixture, c *HTTPConfig) {
 		f.op = Operation{
 			ID: store.Namespace() + "/increment", MandateID: store.Namespace() + "/mandate",
 			Action: lp.Action{Operation: "counter.increment", Resource: "counter:local"},
@@ -108,9 +151,8 @@ func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, prev
 			f.record = previous.record
 			f.signer, f.authority, f.actor = previous.signer, previous.authority, previous.actor
 			f.nonce.Store(previous.nonce.Load())
-		} else {
-			sink.mandate = f.record.Mandate
 		}
+		sink.mandate = f.record.Mandate
 		f.policies = NewPolicies()
 		if err = f.policies.Put(f.record); err != nil {
 			t.Fatal(err)
@@ -133,21 +175,67 @@ func incrementApp(t *testing.T, store *lp.SQLiteStore, sink *incrementSink, prev
 }
 
 func TestO08AdmissionAtEffectBoundary(t *testing.T) {
-	for _, scenario := range []string{"revoked", "changed_policy", "success", "lost_reply"} {
+	const lostRefusal = "lost_refusal"
+	var image []byte
+	var originalFixture *fixture
+	var pairedRequest, pairedEvidence string
+	for _, scenario := range []string{"revoked", "changed_policy", "success", "lost_reply", "lost_commit", lostRefusal} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
-			sink := &incrementSink{path: filepath.Join(dir, "downstream"), loseReply: scenario == "lost_reply"}
-			if err := os.WriteFile(sink.path, nil, 0o600); err != nil {
-				t.Fatal(err)
+			paired := scenario == "lost_commit" || scenario == lostRefusal
+			sink := &incrementSink{
+				path: filepath.Join(dir, "downstream"), paired: paired,
+				loseReply: paired || scenario == "lost_reply", refuse: scenario == lostRefusal,
+			}
+			for _, name := range []string{sink.path, sink.path + ".refused"} {
+				if err := os.WriteFile(name, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			path := filepath.Join(dir, "journal")
-			store, err := lp.CreateSQLiteStore(ctx, path)
+			var store *lp.SQLiteStore
+			var err error
+			if paired {
+				if image == nil {
+					image = emptyIncrementJournal(t)
+				}
+				if err := os.Mkdir(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(path, "journal.sqlite"), image, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				store, err = lp.OpenSQLiteStore(ctx, path)
+			} else {
+				store, err = lp.CreateSQLiteStore(ctx, path)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = store.Close() })
-			h := incrementApp(t, store, sink, nil)
+			// Capture the same ordinary HTTP error stream across restart.
+			// The two controls bracket every scenario, including denials.
+			var diagnostics bytes.Buffer
+			var previous *fixture
+			if paired {
+				previous = originalFixture
+			}
+			h := incrementApp(t, store, sink, previous, &diagnostics)
+			if paired && originalFixture == nil {
+				originalFixture = h.f
+			}
+			before := refusedPeer(t, h)
+			defer func() {
+				if t.Failed() {
+					return
+				}
+				after := refusedPeer(t, h)
+				h.server.Close()
+				if !matchesRecoveryLog(diagnostics.String(), before, after) {
+					t.Fatal("unexpected or incomplete HTTP diagnostics")
+				}
+			}()
 			capability := h.authorize(t)
 			if scenario == "revoked" {
 				if err := h.f.policies.Revoke(h.f.op.MandateID); err != nil {
@@ -167,13 +255,15 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				t.Fatal(err)
 			}
 			line := op.ID + " " + digest + "\n"
+			var lastQuery HTTPReconcileRequest
 			request := func(mode string, status int, code string) *lp.ExecutionRecord {
 				t.Helper()
 				c := h.challenge(t, h.client, mode)
 				p := h.proof(t, c, nil)
 				var input any
 				if mode == "reconcile" {
-					input = HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: h.f.op, Proof: p}
+					lastQuery = HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: h.f.op, Proof: p}
+					input = lastQuery
 				} else {
 					input = HTTPExecuteRequest{ChallengeID: c.ChallengeID, Operation: h.f.op, Proof: p, Capability: capability}
 				}
@@ -187,6 +277,12 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 					(result.Execution != nil) != (status == http.StatusOK) || result.State != expected {
 					t.Fatalf("%s returned HTTP %d, expected %d and %q", mode, got, status, code)
 				}
+				if code != "" {
+					body, err := json.Marshal(HTTPResponse{Error: code, State: expected})
+					if err != nil || !bytes.Equal(raw, append(body, '\n')) {
+						t.Fatal("unexpected nonterminal response fields")
+					}
+				}
 				return result.Execution
 			}
 			if scenario == "revoked" || scenario == "changed_policy" {
@@ -199,15 +295,20 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 			}
 			var receipt *lp.ExecutionRecord
 			queries := 0
-			if sink.loseReply {
-				unknown := func(mode string, reads int) {
+			if scenario == "lost_reply" || paired {
+				checkUnknown := func(reads int) {
 					t.Helper()
-					request(mode, http.StatusConflict, "outcome_unknown")
 					entry, err := store.Lookup(ctx, op.ID, digest)
-					if err != nil || entry.State != lp.ExecutionUnknown || entry.EvidenceDigest != "" {
+					if err != nil || entry.OperationID != op.ID || entry.RequestDigest != digest ||
+						entry.State != lp.ExecutionUnknown || entry.EvidenceDigest != "" {
 						t.Fatal("uncertainty not retained", err)
 					}
 					sink.check(t, line, 1, reads)
+				}
+				unknown := func(mode string, reads int) {
+					t.Helper()
+					request(mode, http.StatusConflict, "outcome_unknown")
+					checkUnknown(reads)
 				}
 				unknown("execute", 0)
 				h.server.Close()
@@ -219,7 +320,7 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 				store = reopened
-				h = incrementApp(t, store, sink, h.f)
+				h = incrementApp(t, store, sink, h.f, &diagnostics)
 				unknown("execute", 0)
 				// A second valid mandate changes the request digest, even for
 				// the same action and operation ID. Neither path may reuse it.
@@ -235,42 +336,154 @@ func TestO08AdmissionAtEffectBoundary(t *testing.T) {
 				capability = h.authorize(t)
 				request("execute", http.StatusForbidden, "authorization_denied")
 				request("reconcile", http.StatusForbidden, "authorization_denied")
-				sink.check(t, line, 1, 0)
+				checkUnknown(0)
 				h.f.record.Mandate, h.f.op, capability = m, op, original
 				// An execute authorization is not a recovery authorization. The
 				// caller's reported outcome must not become the recovery source.
 				c := h.challenge(t, h.client, "execute")
-				status, _, _ := h.post(t, h.client, "/reconcile", HTTPReconcileRequest{
+				status, raw, _ := h.post(t, h.client, "/reconcile", HTTPReconcileRequest{
 					ChallengeID: c.ChallengeID, Operation: op, Proof: h.proof(t, c, nil),
 				})
-				if status != http.StatusForbidden {
+				if status != http.StatusForbidden || string(raw) != `{"error":"authorization_denied"}`+"\n" {
 					t.Fatal("expected distinct recovery authorization")
 				}
+				checkUnknown(0)
 				c = h.challenge(t, h.client, "reconcile")
-				status, _, _ = h.post(t, h.client, "/reconcile", struct {
+				status, raw, _ = h.post(t, h.client, "/reconcile", struct {
 					HTTPReconcileRequest
 					State lp.ExecutionState `json:"state"`
 				}{HTTPReconcileRequest{ChallengeID: c.ChallengeID, Operation: op, Proof: h.proof(t, c, nil)}, lp.ExecutionFailed})
-				if status != http.StatusBadRequest {
+				if status != http.StatusBadRequest || string(raw) != `{"error":"invalid_request"}`+"\n" {
 					t.Fatal("caller outcome accepted as input")
 				}
-				sink.check(t, line, 1, 0)
+				checkUnknown(0)
 				unknown("reconcile", 1)
 				unknown("execute", 1)
-				receipt = request("reconcile", http.StatusOK, "")
 				queries = 2
+				if paired {
+					// Reuse of the consumed, unavailable lookup cannot
+					// advance the query count or disclose a result.
+					status, raw, _ := h.post(t, h.client, "/reconcile", lastQuery)
+					if status != http.StatusConflict || string(raw) != `{"error":"replay"}`+"\n" {
+						t.Fatal("unexpected response to consumed recovery challenge")
+					}
+					checkUnknown(1)
+					unknown("reconcile", 2) // missing
+					unknown("reconcile", 3) // conflicting
+					queries = 4
+				}
+				receipt = request("reconcile", http.StatusOK, "")
 			} else {
 				receipt = request("execute", http.StatusOK, "")
 			}
 			entry, err := store.Lookup(ctx, op.ID, digest)
-			if err != nil || entry != *receipt || entry.State != lp.ExecutionSucceeded || entry.EvidenceDigest != testDigest(line) {
-				t.Fatal("receipt differs from authoritative increment", err)
+			want, evidence := lp.ExecutionSucceeded, testDigest(line)
+			// Check the outcome required by the scenario independently
+			// of the executor's configured decision.
+			if scenario == lostRefusal {
+				want, evidence = lp.ExecutionFailed, testDigest("refused "+line)
+			}
+			if err != nil || entry != *receipt || entry.State != want || entry.EvidenceDigest != evidence ||
+				entry.OperationID != op.ID || entry.RequestDigest != digest {
+				t.Fatal("receipt differs from authoritative decision")
+			}
+			sink.check(t, line, 1, queries)
+			if paired {
+				if pairedRequest != "" && (pairedRequest != digest || pairedEvidence == evidence) {
+					t.Fatal("expected same request and distinct authoritative decisions")
+				}
+				pairedRequest, pairedEvidence = digest, evidence
 			}
 			for _, mode := range []string{"execute", "reconcile"} {
 				if *request(mode, http.StatusOK, "") != entry {
 					t.Fatal("terminal receipt changed")
 				}
+				if persisted, err := store.Lookup(ctx, op.ID, digest); err != nil || persisted != entry {
+					t.Fatal("terminal readback changed the stored record")
+				}
 				sink.check(t, line, 1, queries)
+			}
+		})
+	}
+}
+
+func emptyIncrementJournal(t *testing.T) []byte {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "empty")
+	store, err := lp.CreateSQLiteStore(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := os.ReadFile(filepath.Join(dir, "journal.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return initial
+}
+
+// Trigger the real server logger with a local client that has no certificate.
+// Derive the exact peer from the client socket, independently of the log.
+func refusedPeer(t *testing.T, h *httpFixture) string {
+	t.Helper()
+	addr := h.server.Listener.Addr().(*net.TCPAddr)
+	if !addr.IP.IsLoopback() {
+		t.Fatal("expected loopback server")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr.String())
+	if err != nil {
+		t.Fatal("cannot connect diagnostic control")
+	}
+	defer conn.Close()
+	deadline, _ := ctx.Deadline()
+	if err := conn.SetDeadline(deadline); err != nil {
+		t.Fatal("cannot bound diagnostic control")
+	}
+	config := h.clientTLS.Clone()
+	config.Certificates = nil
+	// TLS 1.3 may report the certificate refusal on the first read.
+	var b [1]byte
+	if n, err := tls.Client(conn, config).Read(b[:]); n != 0 || err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("missing client certificate was not promptly rejected")
+	}
+	return conn.LocalAddr().String()
+}
+
+func matchesRecoveryLog(raw, before, after string) bool {
+	line := func(peer string) string {
+		return "http: TLS handshake error from " + peer + ": tls: client didn't provide a certificate\n"
+	}
+	return raw == line(before)+line(after)
+}
+
+func TestO09RecoveryLogControls(t *testing.T) {
+	const (
+		first  = "127.0.0.1:41001"
+		last   = "127.0.0.1:41002"
+		line   = "http: TLS handshake error from 127.0.0.1:41001: tls: client didn't provide a certificate\n"
+		second = "http: TLS handshake error from 127.0.0.1:41002: tls: client didn't provide a certificate\n"
+		good   = line + second
+	)
+	if !matchesRecoveryLog(good, first, last) {
+		t.Fatal("valid diagnostic pair was rejected")
+	}
+	for name, raw := range map[string]string{
+		"missing":       line,
+		"duplicate":     line + good,
+		"extra":         line + "synthetic outcome\n" + second,
+		"altered":       strings.Replace(good, "TLS", "other", 1),
+		"wrong_peer":    line + line,
+		"truncated":     good[:len(good)-1],
+		"unknown_field": strings.TrimSuffix(line, "\n") + " category=synthetic\n" + second,
+		"derived_label": line + strings.TrimSuffix(second, "\n") + " outcome=confirmed\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if matchesRecoveryLog(raw, first, last) {
+				t.Fatal("invalid HTTP diagnostics accepted")
 			}
 		})
 	}
