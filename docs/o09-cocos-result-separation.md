@@ -6,7 +6,7 @@ one configured notification peer and a successful worker's private output.
 
 ## Authority and observation points
 
-* [SSOT](SSOT.md#L151) treats legacy CoCos as implementation experience.
+* [SSOT](SSOT.md) line 151 treats legacy CoCos as implementation experience.
   [O09](o08-o09-application-evidence.md#o09) belongs to the application.
   The [review proposal](https://github.com/ToppyMicroServices/agents-secure-binding/blob/f7f691d0859db9771ef1fe4d8fd79f862a9b3628/drafts/draft-okutomi-session-bound-agent-identity-09.xml#L925-L926)
   restricts telemetry use of external execution evidence and derived fields
@@ -79,3 +79,40 @@ one configured notification peer and a successful worker's private output.
    server logs, attestation, deployment, other workers, trace/metric export,
    external recipients and retention. Keep authenticated notifications
    and role-gated results distinct. No application protocol change.
+
+## Reproduce on an offline Linux amd64 host
+
+From the root of a clean checkout, use Go 1.26.12, make, Python 3, dpkg-deb,
+a populated Go module cache and the local Debian packages listed in
+[the manifest](../test/cocos/debian-packages.tsv). The argument is a flat
+directory with each archive named by its Debian basename or `PACKAGE.deb`.
+The harness checks the listed SHA-256 values. No install, KVM, host mounts,
+network card or host privileges are needed.
+
+```sh
+export GOTOOLCHAIN=local GOPROXY=off GOTELEMETRY=off
+go test -race -count=1 -v ./test/cocos
+go vet -tags cocos_vm ./test/cocos
+python3 test/cocos/run.py /path/to/deb-cache
+```
+
+The first command checks the parser, including a positive transcript in two
+orders and 12 rejected mutations. Only the last command builds and exercises
+the three binaries in disposable guests. Do not run the guest test on the
+host. It uses real service socket paths and requires UID 1000 in /fixture.
+The agent uses the nested Makefile with GOWORK=off, which pins the v2
+dependency at `474d9955ffbc`. The runner, forwarder and CVMS server use
+the checked-out workspace. The synthetic CVMS service receives messages
+through the repository server. Its test callback supplies the configuration.
+No subscriber is installed. A single ephemeral certificate has both server
+and client usages so the very same peer key can be checked at ingress.
+
+The [checker](../test/cocos/transcript_test.go) checks typed fields after
+protobuf decoding. It checks the original producer timestamps and durations
+against their local copies and permits JSON whitespace differences.
+Only after exact validation does it compare the normalized 24-log fingerprints.
+It checks typed events, control replies and the two local forwarder lines
+against fixed values separately. This does not classify lifecycle status as
+execution evidence. Fixed diagnostics and the existing ID can be correlated.
+A different workload could itself write private output to stderr. The test
+does not promise general output sanitization or prove a subscriber policy.

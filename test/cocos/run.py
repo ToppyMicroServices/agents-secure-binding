@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 ToppyMicroServices OÜ
+# SPDX-License-Identifier: Apache-2.0
+"""Exercise two local, successful Cocos jobs in separate NIC-less guests."""
+import csv
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+here = Path(__file__).resolve().parent
+init = """#!/bin/sh
+export PATH=/bin
+mount -t devtmpfs devtmpfs /dev || exit 1
+mount -t proc proc /proc || exit 1
+mount -t sysfs sysfs /sys || exit 1
+ip link set lo up || exit 1
+cd /fixture || exit 1
+chown 1000:1000 . /tmp /run/agents-secure-binding /var/lib/agents-secure-binding/agent || exit 1
+umask 077
+su -s /bin/sh fixture -c 'exec ./receiver.test -test.v -test.timeout=140s -test.run "^TestResultBoundary$"'
+echo "O09_EXIT=$?"
+poweroff -f
+"""
+
+
+def prepare(cache, work):
+    root = work / "tools"
+    with (here / "debian-packages.tsv").open() as manifest:
+        for row in csv.DictReader(manifest, delimiter="\t"):
+            path = cache / (row["package"] + ".deb")
+            if not path.is_file():
+                path = cache / Path(row["filename"]).name
+            if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
+                raise ValueError("wrong offline dependency: " + path.name)
+            subprocess.run(["dpkg-deb", "-x", path, root], check=True)
+    return root
+
+
+def build(root, image):
+    for name in ("dev", "proc", "sys", "bin", "etc", "tmp", "run/agents-secure-binding",
+                 "var/lib/agents-secure-binding/agent", "fixture"):
+        (image / name).mkdir(parents=True, mode=0o755)
+    (image / "init").write_text(init)
+    (image / "init").chmod(0o755)
+    (image / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\nfixture:x:1000:1000::/fixture:/bin/sh\n")
+    (image / "etc/group").write_text("root:x:0:\nfixture:x:1000:\n")
+    busybox = image / "bin/busybox"
+    busybox.write_bytes((root / "usr/bin/busybox").read_bytes())
+    busybox.chmod(0o755)
+    for applet in subprocess.check_output([busybox, "--list"], text=True).splitlines():
+        if applet != "busybox":
+            (image / "bin" / applet).symlink_to("busybox")
+    files = image / "fixture"
+    env = dict(os.environ, GOENV="off", GOFLAGS="-mod=readonly", GOWORK=str(Path("go.work").resolve()),
+               GOTELEMETRY="off", GOTOOLCHAIN="local", GOPROXY="off", CGO_ENABLED="0")
+    for cmd in [
+        ["make", "-C", "integrations/cocos", "agent", f"BUILD_DIR={files}"],
+        ["go", "build", "-o", str(files) + "/", "./cmd/computation-runner", "./cmd/log-forwarder"],
+        ["go", "test", "-c", "-tags", "cocos_vm", "-o", files / "receiver.test", "./test/cocos"],
+    ]:
+        subprocess.run(cmd, env=env, check=True)
+
+
+def guest(root, image, label, marker):
+    (image / "fixture/choice").write_text(marker + "\n")
+    archive = image.parent / "initramfs"
+    paths = [str(p.relative_to(image)) for p in sorted(image.rglob("*"))]
+    with archive.open("wb") as output:
+        subprocess.run([root / "usr/bin/cpio", "-o", "-H", "newc", "--owner=0:0", "--quiet"],
+                       input=("\n".join(paths) + "\n").encode(), cwd=image, stdout=output, check=True)
+    usr = root / "usr"
+    cmd = [usr / "bin/qemu-system-x86_64", "-machine", "pc,accel=tcg", "-cpu", "max",
+           "-m", "1536M", "-smp", "2", "-no-reboot", "-display", "none", "-nodefaults",
+           "-no-user-config", "-nic", "none", "-serial", "stdio", "-monitor", "none",
+           "-L", usr / "share/qemu", "-bios", usr / "share/seabios/bios-256k.bin",
+           "-kernel", root / "boot/vmlinuz-6.12.117+deb13-cloud-amd64", "-initrd", archive,
+           "-append", "console=ttyS0 quiet loglevel=3 panic=1 rdinit=/init"]
+    result = subprocess.run(cmd, timeout=180, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, env={"PATH": "/usr/bin:/bin",
+                            "LD_LIBRARY_PATH": str(usr / "lib/x86_64-linux-gnu")}, check=True)
+    text = result.stdout.decode(errors="replace").replace("\r", "")
+    receipts = re.findall(r"^O09 guest=(.) ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary=([0-9a-f]{64})$", text, re.M)
+    if (re.findall(r"^O09_EXIT=(.*)$", text, re.M) != ["0"] or len(receipts) != 1
+            or text.count("O09 guest=") != 1
+            or receipts[0][0] != label or "--- PASS: TestResultBoundary " not in text):
+        # Never print unvalidated guest data. Report fixed test locations.
+        sites = re.findall(r"(?:guest|transcript)_test\.go:\d+", text)
+        print("guest checks failed at", sorted(set(sites)), file=sys.stderr)
+        raise RuntimeError("failed or missing guest " + label)
+    print(f"guest {label}: ledger=1 denied=2 read=1 controls=3 logs=24 events=7 ordinary={receipts[0][1]}", flush=True)
+    return receipts[0][1]
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or Path.cwd() != here.parents[1]:
+        sys.exit("Run python3 test/cocos/run.py DEB_CACHE at the repository root")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        tools = prepare(Path(sys.argv[1]).resolve(), work)
+        os.umask(0o022)
+        build(tools, work / "image")
+        left = guest(tools, work / "image", "A", "private-amber-917")
+        right = guest(tools, work / "image", "B", "private-cobalt-624-longer-fixture")
+        if left != right:
+            sys.exit("ordinary transcripts differ")
+        print("Cocos result separation: PASS")
