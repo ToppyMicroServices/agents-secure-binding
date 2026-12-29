@@ -65,5 +65,6 @@ check_theory session_kv.spthy \
 
 check_theory composite_attestation.spthy \
     "appraisal_has_both_reports input_requires_appraisal submission_matches_input release_matches_execution \
-     one_submission_per_attempt no_use_after_fence" \
-    "honest_inference fresh_session_after_reset fence_after_completion same_challenge_different_peer"
+     one_submission_per_attempt no_use_after_fence guarded_release_requires_both_confirmations" \
+    "honest_inference fresh_session_after_reset fence_after_completion same_challenge_different_peer \
+     honest_guarded_release fenced_during_readback"

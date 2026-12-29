@@ -445,6 +445,7 @@ may need a less restricted environment.
 | What behavior is authoritative in this repository? | [SSOT](docs/SSOT.md) |
 | What attacks and trust boundaries are in scope? | [Threat model](docs/threat-model.md) |
 | How can a serving TEE bind v1 inference to a specific GPU? | [Composite attestation controller and hardware requirements](docs/composite-attestation.md) |
+| How do I require protected llama.cpp transfers and KV cleanup before releasing a response? | [Single-GPU GGUF integration and local controls](integrations/llama/README.md) |
 | Which v1 APIs and deployment choices are supported? | [API compatibility](docs/API_COMPATIBILITY.md) · [Production profile](docs/production-deployment-profile.md) |
 | How are hardware providers kept outside ASB Core? | [Attestation module boundary](docs/attestation-module-boundary.md) |
 | How does the A2A security lab work? | [Test-kit candidate](docs/a2a-security-testkit-v1.md) · [Multiprocess guide](examples/a2a-multiprocess/README.md) |

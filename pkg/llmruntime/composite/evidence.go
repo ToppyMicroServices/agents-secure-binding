@@ -67,6 +67,7 @@ func digest(raw []byte) string {
 type Execution struct {
 	WorkerPID                                           int
 	Device, Context, Generation, Model, Runtime, Python string
+	Server                                              string `json:",omitempty"`
 }
 
 // Challenge contains only references. Never send prompts, TLS secrets
