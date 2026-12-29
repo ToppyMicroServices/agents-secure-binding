@@ -1225,6 +1225,12 @@ capability, an unsupported version or an uncontrolled cache MUST stop
 dispatch. An opaque provider's routing key, retention option, reported hit
 or HTTP `no-store` alone cannot establish these guarantees.
 
+For each backend version and configuration, this check MUST establish
+that the application can issue a targeted KV erase command or equivalent
+operation and verify completion under KV-05. If either capability is
+missing or unverified, the application MUST NOT send the input. See
+Section 25.1 for the llama.cpp example.
+
 **KV-02. Isolation.** The verifier MUST assign a fresh, non-transferable
 local session identifier to each accepted live channel, including each
 resumption or reconnect. It MUST derive the cache partition from that
@@ -1293,6 +1299,16 @@ outstanding generation is confirmed. A purge MUST remain pending while
 its inventory is unavailable, incomplete or unverified. Only a verified
 complete inventory can establish that no generation requires confirmation.
 Automatic cleanup MUST proceed even after the session ends.
+
+For each outstanding copy, the controller MUST select the erase
+operation and its target from trusted configuration and the recorded
+location and generation. It MUST NOT forward a caller-supplied command
+or slot number to the backend. A purge MUST NOT erase another session's
+state, even if the backend offers only a global reset.
+
+For example, if an erase command identifies only a reusable slot, the
+controller must keep the slot exclusive while that command can still
+take effect. Otherwise a late erase could clear the next owner's data.
 
 The controller MUST keep a durable pending record until all workers have
 quiesced and authenticated completion evidence matches the recorded
@@ -1483,6 +1499,9 @@ The [formal models](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
 check selected properties. The Go verifier and model launchers do not
 implement this extension or certify any provider's cache lifecycle.
 
+The managed llama.cpp launcher supports the narrower slot cleanup
+described in Section 25.1. It never reuses a KV prefix across requests.
+
 The reusable validator lives in `pkg/atls/identitypolicy`. It implements the
 expected-versus-observed comparison model and session-bound assertion validation
 described in this profile. The client transport calls it when
@@ -1573,6 +1592,43 @@ attestation verifier output. All policy inputs must come from trusted
 configuration or an equivalent fail-closed source. See the
 [deployment profile](production-deployment-profile.md) for the consumer
 boundary.
+
+### 25.1 Managed llama.cpp slot erasure
+
+The [managed GGUF launcher](llm-model-bundles.md#managed-llamacpp-slot-cleanup)
+starts a private llama.cpp server with `--parallel 1`, `--slots` and a
+private `--slot-save-path` to enable slot actions. It never requests
+save or restore. It disables the secondary prompt cache and context
+checkpoints with `--cache-ram 0` and `--ctx-checkpoints 0`.
+
+At startup, before sending a prompt, the launcher runs these
+[slot checks](../pkg/llmruntime/llama_slot.go) over a private Unix
+socket. Cleanup after a completed generation uses the same sequence.
+
+1. `GET /slots` must report exactly one idle slot with `id` zero.
+   Read its `n_prompt_tokens` count.
+2. Send `POST /slots/0?action=erase` with no body. Require HTTP 200
+   and a JSON receipt with exactly two fields. Check that `id_slot`
+   is zero and `n_erased` equals the previous count.
+3. Repeat `GET /slots`. Require the same idle slot with
+   `n_prompt_tokens` zero. On a never-used slot only, the absence of
+   both the count and `id_task` represents zero.
+
+`ManagedGGUF.Generate` withholds the result until cleanup succeeds.
+For [explicit control](../pkg/llmruntime/kv_session.go), a trusted local
+owner calls `BeginKVSession` after authorization. The session permits
+one generation. The owner calls `Purge` for manual erasure or `Close`
+to end the session. Cancellation starts cleanup. Call `Close` to wait
+for confirmation.
+
+An unconfirmed erase blocks reassignment. If only the readback failed,
+the owner can retry `Purge` on the same session. Ambiguous delivery of
+a generation or erase request requires retiring the server.
+
+This check confirms logical removal from one slot. It establishes
+neither physical memory erasure nor destruction of all copies under
+KV-05. The launcher sends no slot commands to Transformers or external
+endpoints. Direct-Agent v1 exposes no remote slot command.
 
 ## 26. Evaluation boundary
 

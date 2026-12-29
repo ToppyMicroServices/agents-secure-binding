@@ -1955,6 +1955,12 @@ version or an uncontrolled cache MUST stop dispatch. An opaque
 provider\textquotesingle s routing key, retention option, reported hit
 or HTTP \texttt{no-store} alone cannot establish these guarantees.
 
+For each backend version and configuration, this check MUST establish
+that the application can issue a targeted KV erase command or equivalent
+operation and verify completion under KV-05. If either capability is
+missing or unverified, the application MUST NOT send the input. See
+Section 25.1 for the llama.cpp example.
+
 \textbf{KV-02. Isolation.} The verifier MUST assign a fresh,
 non-transferable local session identifier to each accepted live channel,
 including each resumption or reconnect. It MUST derive the cache
@@ -2033,6 +2039,18 @@ MUST remain pending while its inventory is unavailable, incomplete or
 unverified. Only a verified complete inventory can establish that no
 generation requires confirmation. Automatic cleanup MUST proceed even
 after the session ends.
+
+For each outstanding copy, the controller MUST select the erase
+operation and its target from trusted configuration and the recorded
+location and generation. It MUST NOT forward a caller-supplied command
+or slot number to the backend. A purge MUST NOT erase another
+session\textquotesingle s state, even if the backend offers only a
+global reset.
+
+For example, if an erase command identifies only a reusable slot, the
+controller must keep the slot exclusive while that command can still
+take effect. Otherwise a late erase could clear the next
+owner\textquotesingle s data.
 
 The controller MUST keep a durable pending record until all workers have
 quiesced and authenticated completion evidence matches the recorded
@@ -2295,6 +2313,9 @@ models} check selected properties. The Go verifier and model launchers
 do not implement this extension or certify any
 provider\textquotesingle s cache lifecycle.
 
+The managed llama.cpp launcher supports the narrower slot cleanup
+described in Section 25.1. It never reuses a KV prefix across requests.
+
 The reusable validator lives in \nolinkurl{pkg/atls/identitypolicy}. It
 implements the expected-versus-observed comparison model and
 session-bound assertion validation described in this profile. The client
@@ -2417,6 +2438,58 @@ attestation verifier output. All policy inputs must come from trusted
 configuration or an equivalent fail-closed source. See the
 \href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/production-deployment-profile.md}{deployment
 profile} for the consumer boundary.
+
+\subsubsection{25.1 Managed llama.cpp slot
+erasure}\label{251-managed-llamacpp-slot-erasure}
+
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/llm-model-bundles.md\#managed-llamacpp-slot-cleanup}{managed
+GGUF launcher} starts a private llama.cpp server with
+\texttt{-\/-parallel\ 1}, \texttt{-\/-slots} and a private
+\nolinkurl{--slot-save-path} to enable slot actions. It never requests
+save or restore. It disables the secondary prompt cache and context
+checkpoints with \texttt{-\/-cache-ram\ 0} and
+\texttt{-\/-ctx-checkpoints\ 0}.
+
+At startup, before sending a prompt, the launcher runs these
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/pkg/llmruntime/llama_slot.go}{slot
+checks} over a private Unix socket. Cleanup after a completed generation
+uses the same sequence.
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \texttt{GET\ /slots} must report exactly one idle slot with
+  \texttt{id} zero. Read its \nolinkurl{n_prompt_tokens} count.
+\item
+  Send \texttt{POST\ /slots/0?action=erase} with no body. Require HTTP
+  200 and a JSON receipt with exactly two fields. Check that
+  \texttt{id\_slot} is zero and \texttt{n\_erased} equals the previous
+  count.
+\item
+  Repeat \texttt{GET\ /slots}. Require the same idle slot with
+  \nolinkurl{n_prompt_tokens} zero. On a never-used slot only, the
+  absence of both the count and \texttt{id\_task} represents zero.
+\end{enumerate}
+
+\nolinkurl{ManagedGGUF.Generate} withholds the result until cleanup
+succeeds. For
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/pkg/llmruntime/kv_session.go}{explicit
+control}, a trusted local owner calls \nolinkurl{BeginKVSession} after
+authorization. The session permits one generation. The owner calls
+\texttt{Purge} for manual erasure or \texttt{Close} to end the session.
+Cancellation starts cleanup. Call \texttt{Close} to wait for
+confirmation.
+
+An unconfirmed erase blocks reassignment. If only the readback failed,
+the owner can retry \texttt{Purge} on the same session. Ambiguous
+delivery of a generation or erase request requires retiring the server.
+
+This check confirms logical removal from one slot. It establishes
+neither physical memory erasure nor destruction of all copies under
+KV-05. The launcher sends no slot commands to Transformers or external
+endpoints. Direct-Agent v1 exposes no remote slot command.
 
 \subsection{26. Evaluation boundary}\label{26-evaluation-boundary}
 
