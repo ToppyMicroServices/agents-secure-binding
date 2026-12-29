@@ -1611,15 +1611,18 @@ socket. Cleanup after a completed generation uses the same sequence.
    and a JSON receipt with exactly two fields. Check that `id_slot`
    is zero and `n_erased` equals the previous count.
 3. Repeat `GET /slots`. Require the same idle slot with
-   `n_prompt_tokens` zero. On a never-used slot only, the absence of
-   both the count and `id_task` represents zero.
+   `n_prompt_tokens` zero.
+
+At startup or before the current session uses the slot, the launcher
+treats the absence of both the count and `id_task` as zero. After use
+or a positive pre-erase count, the readback must explicitly report zero.
 
 `ManagedGGUF.Generate` withholds the result until cleanup succeeds.
 For [explicit control](../pkg/llmruntime/kv_session.go), a trusted local
-owner calls `BeginKVSession` after authorization. The session permits
-one generation. The owner calls `Purge` for manual erasure or `Close`
-to end the session. Cancellation starts cleanup. Call `Close` to wait
-for confirmation.
+owner calls `BeginKVSession` after authorization. `KVSession.Generate`
+permits one generation and returns a successful result before cleanup.
+The owner calls `Purge` for manual erasure or `Close` to end the session.
+Cancellation starts cleanup. Call `Close` to wait for confirmation.
 
 An unconfirmed erase blocks reassignment. If only the readback failed,
 the owner can retry `Purge` on the same session. Ambiguous delivery of

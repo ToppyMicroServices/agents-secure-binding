@@ -2469,15 +2469,20 @@ uses the same sequence.
   count.
 \item
   Repeat \texttt{GET\ /slots}. Require the same idle slot with
-  \nolinkurl{n_prompt_tokens} zero. On a never-used slot only, the
-  absence of both the count and \texttt{id\_task} represents zero.
+  \nolinkurl{n_prompt_tokens} zero.
 \end{enumerate}
+
+At startup or before the current session uses the slot, the launcher
+treats the absence of both the count and \texttt{id\_task} as zero.
+After use or a positive pre-erase count, the readback must explicitly
+report zero.
 
 \nolinkurl{ManagedGGUF.Generate} withholds the result until cleanup
 succeeds. For
 \href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/pkg/llmruntime/kv_session.go}{explicit
 control}, a trusted local owner calls \nolinkurl{BeginKVSession} after
-authorization. The session permits one generation. The owner calls
+authorization. \nolinkurl{KVSession.Generate} permits one generation and
+returns a successful result before cleanup. The owner calls
 \texttt{Purge} for manual erasure or \texttt{Close} to end the session.
 Cancellation starts cleanup. Call \texttt{Close} to wait for
 confirmation.
