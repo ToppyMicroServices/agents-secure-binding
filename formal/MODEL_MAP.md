@@ -101,7 +101,7 @@ cover the underlying encodings. The existing production
 [attestation result](../pkg/production/attestation.go) checks a signed
 appraisal against the binder and local policy. It does not establish
 the GPU path. The [composite controller](../pkg/llmruntime/composite)
-checks two additional signed appraisals. Its [single-request worker](../docs/composite-attestation.md)
+checks two additional signed appraisals. Each [single-request worker](../docs/composite-attestation.md)
 observes the CUDA target before tensor transfer and generation. The models
 assume atomic use and fencing. A Go permission sent to a worker cannot
 by itself enforce either property on a physical GPU.
@@ -132,6 +132,14 @@ controller, including the bytes received by the original mTLS peer.
 | LC-01 | The v1 action selects the approved executable, bundle, launch policy and device. Independent CPU and GPU appraisals match the observed child, context, generation and protected peer. | A missing hook or mismatched appraisal yields zero prompt deliveries. A changed action fails v1 verification. |
 | LC-02 | Record one prompt, permitted upload and graph work at the worker. Compare the live target before each use. | Change the path before transfer or computation. No corresponding effect, no response, no retry. Reject a CPU-only result. |
 | LC-03 | Record native clear, exact erase receipt, zero readback and final revalidation. While readback is held, receive zero bytes. After success receive one result and observe child retirement and lease drain. | A wrong receipt, absent clear, nonzero readback, cancellation, expiry or path change cannot release text. An uncertain cleanup requires isolation. A repeated attempt cannot dispatch. |
+
+[LlamaCleanup](quint/README.md#single-request-llamacpp) specializes the
+use and retirement sequence. Tamarin binds the selected backend to the
+appraised context and checks `guarded_release_requires_both_confirmations`.
+The [application tests](../pkg/llmruntime/composite/llama_linux_test.go)
+observe the worker and mTLS result. The [guard controls](../pkg/llmruntime/llama_guard_test.py)
+exercise the native checks separately with synthetic CUDA and NVML calls.
+See the [build and controls](../integrations/llama/README.md).
 
 Synthetic observations cannot establish CC-On, encrypted transfers,
 device fencing or physical erasure. Qualify those on the target platform

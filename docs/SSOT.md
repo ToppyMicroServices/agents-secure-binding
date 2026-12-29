@@ -1669,14 +1669,19 @@ endpoints. Direct-Agent v1 exposes no remote slot command.
 
 ### 25.2 Protected llama.cpp inference
 
-The [composite controller](composite-attestation.md) has a separate
-entry point for a local GGUF bundle. It requires an approved build with
-CUDA permission checks and a platform integration for signed appraisals,
-protected transfer and device isolation. A normal llama.cpp installation
-or a successful slot test cannot enable this mode. The protected path
-holds the result until both the native cleanup and the slot checks
-succeed. It does not support streaming, multiple GPUs, confidential
-weight preload or KV reuse.
+Select `composite.BeginLlama` with an approved local GGUF bundle,
+the [guarded build](../integrations/llama/README.md) and the
+[platform integration](composite-attestation.md) for signed appraisals,
+protected transfer and device isolation. Ordinary slot cleanup alone
+cannot enable this mode.
+
+The guarded server checks CUDA transfers and graph submission. During
+`llama_memory_clear` with data clearing enabled, it requires a synchronized
+zero-fill of a nonempty CUDA buffer. The controller withholds text until
+native cleanup, the Section 25.1 slot checks and final path validation
+succeed. These observations do not verify every byte of device memory.
+Hardware qualification is still required. This path excludes streaming,
+multiple GPUs, confidential weight preload and KV reuse.
 
 ## 26. Evaluation boundary
 

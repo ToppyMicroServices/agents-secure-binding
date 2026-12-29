@@ -75,6 +75,16 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'now == 1 and phase.get(1) == "running" and seen.submitted == Set(1, 2) and seen.released == Set(2)'
 
+spec="$dir/LlamaCleanup.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants oneAttempt executed verifiedRelease
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'seen.releases == 1'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'seen.zero and fenced and seen.releases == 0'
+
 # Explicitly close the finite two-computation lifecycle under every input.
 spec="$dir/CocosIngress.qnt"
 quint typecheck "$spec"

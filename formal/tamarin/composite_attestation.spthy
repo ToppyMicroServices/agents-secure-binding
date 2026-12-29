@@ -26,8 +26,9 @@ rule Connect:
  * seeing the reports. ctx includes the action and authority. The symbolic
  * binder abstracts the selected v1 construction with a fresh challenge. */
 rule Challenge:
-  let binder = h(<leaf, ekm(ch, 'Attestation', <$ctx, ~n>)>)
-      a = <ch, $ctx, ~n, binder>
+  let ctx = <$ctx, $backend>
+      binder = h(<leaf, ekm(ch, 'Attestation', <ctx, ~n>)>)
+      a = <ch, ctx, ~n, binder>
   in
   [ !Endpoint(c, ch, leaf), !Device(gpu), Fr(~n) ]
   --[ Expected(a, c, pk(gpu), $model) ]->
@@ -72,9 +73,10 @@ rule Appraise:
 /* The independent v1 check, confirmed reservation and final refresh
  * are trusted preconditions. No modification to the replay key. */
 rule Accept_And_Pin:
+  let a = <ch, <ctx, backend>, n, b> in
   [ Checked(a, t), Slot('allocated', t) ]
-  --[ Authorized(a, t), Used(t) ]->
-  [ Permit(a, t), ReturnTo(a, t), Slot('pinned', t) ]
+  --[ Authorized(a, t), Selected(a, t, backend), Used(t) ]->
+  [ Permit(a, t), ReturnTo(a, t, backend), Slot('pinned', t) ]
 
 /* The affine slot is the actual, pinned execution allocation. Its
  * identity must match the permission and then the queued operation.
@@ -95,7 +97,27 @@ rule Finish:
   [ Slot('done', t), Result(a, t) ]
 
 rule Return:
-  [ ReturnTo(a, t), Result(a, t), Slot('done', t) ]
+  [ ReturnTo(a, t, 'ordinary'), Result(a, t), Slot('done', t) ]
+  --[ Released(a, t), Used(t) ]->
+  [ ]
+
+/* LC-03. The measured private server and controller authenticate the
+ * two observations on this invocation. No public erase receipt is a
+ * bearer capability. Invalidation can consume Slot between any steps.
+ * Cleanup may finish after invalidation. It never recreates Slot.
+ * LC-01 binds backend selection to the appraised action at Challenge. */
+rule Native_Clear:
+  [ ReturnTo(a, t, 'llama'), Result(a, t) ]
+  --[ Cleared(a, t) ]->
+  [ AwaitReceipt(a, t) ]
+
+rule Confirm_Erase:
+  [ AwaitReceipt(a, t) ]
+  --[ Confirmed(a, t) ]->
+  [ CleanResult(a, t) ]
+
+rule Return_Llama:
+  [ CleanResult(a, t), Slot('done', t) ]
   --[ Released(a, t), Used(t) ]->
   [ ]
 
@@ -130,11 +152,23 @@ lemma release_matches_execution:
 lemma one_submission_per_attempt:
   "All a t u #i #j. Submitted(a,t)@i & Submitted(a,u)@j ==> #i = #j"
 
+lemma guarded_release_requires_both_confirmations:
+  "All a t u #g #r. Selected(a,t,'llama')@g & Released(a,u)@r ==>
+    (u = t & (Ex #i #j #k. Completed(a,t)@i & Cleared(a,t)@j &
+      Confirmed(a,t)@k & #g < #i & #i < #j & #j < #k & #k < #r))"
+
 lemma no_use_after_fence:
   "All t #i #j. Fenced(t)@i & Used(t)@j ==> not (#i < #j)"
 
 lemma honest_inference: exists-trace
-  "Ex a t #i. Released(a,t)@i"
+  "Ex a t #g #i. Selected(a,t,'ordinary')@g & Released(a,t)@i"
+
+lemma honest_guarded_release: exists-trace
+  "Ex a t #g #r. Selected(a,t,'llama')@g & Released(a,t)@r"
+
+lemma fenced_during_readback: exists-trace
+  "Ex a t #i #j. Cleared(a,t)@i & Fenced(t)@j & #i < #j &
+    not (Ex #k. Released(a,t)@k)"
 
 lemma fresh_session_after_reset: exists-trace
   "Ex c g m ch ch2 ctx n n2 b b2 l l2 x x2 e e2 #i #j #k #p.
