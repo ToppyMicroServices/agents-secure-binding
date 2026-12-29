@@ -1294,6 +1294,40 @@ controller} checks signed appraisals. Deployments must supply the
 platform verifiers, protected path monitoring and device fencing.
 Hardware qualification remains open.
 
+\paragraph{11.3.1 Single-request llama.cpp on
+NVIDIA}\label{1131-single-request-llamacpp-on-nvidia}
+
+The following requirements apply when the deployment selects the
+llama.cpp implementation of Section 11.3. They add a cleanup condition
+to CA-05 even when cross-request caching is disabled.
+
+\textbf{LC-01. Target.} Before accepting input for inference, the
+controller MUST bind the backend and its launch policy, server
+executable digest, GGUF manifest including any adapter, and device to
+the authorized operation. It MUST check the private server process, CUDA
+context and allocation generation against the live protected path under
+CA-03. Only approved public weights and adapters MAY load before
+appraisal. An ordinary server, missing integration or unverified device
+MUST stop the request before the server receives the prompt.
+
+\textbf{LC-02. Transfer and execution.} One attempt MUST own one private
+server, one GPU and one slot. The measured runtime MUST check the
+current device and context at tensor transfer and graph submission. The
+controller MUST authorize these uses under the same live lease. The
+platform MUST protect the transfers and fence the device under CA-06,
+including queued work. A launch flag or an HTTP response alone cannot
+establish GPU use. CPU fallback and automatic redispatch are forbidden.
+
+\textbf{LC-03. Cleanup and release.} Before returning text on the
+original channel, the controller MUST observe transfer and execution on
+that target, confirm synchronized KV cleanup on the same context, verify
+the erase receipt and zero readback in Section 25.1, and recheck CA-05.
+On cancellation or failure it MUST suppress output and continue cleanup.
+Unconfirmed cleanup MUST keep the allocation isolated. The controller
+MUST retire the server after one attempt. This condition does not
+establish destruction of all copies. A deployment selecting Section 18.1
+MUST independently satisfy KV-01 through KV-06.
+
 \subsection{12. Verification model}\label{12-verification-model}
 
 The verifier performs a single acceptance transaction. The final
@@ -2496,6 +2530,19 @@ neither physical memory erasure nor destruction of all copies under
 KV-05. The launcher sends no slot commands to Transformers or external
 endpoints. Direct-Agent v1 exposes no remote slot command.
 
+\subsubsection{25.2 Protected llama.cpp
+inference}\label{252-protected-llamacpp-inference}
+
+The
+\href{https://github.com/ToppyMicroServices/agents-secure-binding/blob/main/docs/composite-attestation.md}{composite
+controller} has a separate entry point for a local GGUF bundle. It
+requires an approved build with CUDA permission checks and a platform
+integration for signed appraisals, protected transfer and device
+isolation. A normal llama.cpp installation or a successful slot test
+cannot enable this mode. The protected path holds the result until both
+the native cleanup and the slot checks succeed. It does not support
+streaming, multiple GPUs, confidential weight preload or KV reuse.
+
 \subsection{26. Evaluation boundary}\label{26-evaluation-boundary}
 
 Negative test vectors, unit tests, and dependency-free live-style
@@ -2606,7 +2653,8 @@ alone makes no claim about inference state.
 A deployment claiming Section 11.3 MUST additionally demonstrate CA-01
 through CA-06 with independent observations of the protected channel
 peer, actual execution target and output destination, including changes
-between appraisal and use. Core v1 conformance alone makes no GPU claim.
+between appraisal and use. For llama.cpp, demonstrate LC-01 through
+LC-03 as well. Core v1 conformance alone makes no GPU claim.
 
 \subsection{Appendix A. Identity Grant JWT claim
 map}\label{appendix-a-identity-grant-jwt-claim-map}

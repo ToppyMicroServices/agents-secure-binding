@@ -119,6 +119,26 @@ A control-plane report alone cannot establish the effect. No model here
 checks a real driver, conditional key service, cache composition, batched
 or streaming execution, multi-GPU fabric or diagnostic disclosure.
 
+### Single-request llama.cpp acceptance criteria
+
+[SSOT §11.3.1](../docs/SSOT.md#1131-single-request-llamacpp-on-nvidia)
+specializes CA-01 through CA-06. Test one fresh v1 connection, one
+independently recorded replay reservation, one server and one slot per
+attempt. Use public synthetic inputs. Observe effects outside the
+controller, including the bytes received by the original mTLS peer.
+
+| Requirement | Required observation | Failure control |
+| --- | --- | --- |
+| LC-01 | The v1 action selects the approved executable, bundle, launch policy and device. Independent CPU and GPU appraisals match the observed child, context, generation and protected peer. | A missing hook or mismatched appraisal yields zero prompt deliveries. A changed action fails v1 verification. |
+| LC-02 | Record one prompt, permitted upload and graph work at the worker. Compare the live target before each use. | Change the path before transfer or computation. No corresponding effect, no response, no retry. Reject a CPU-only result. |
+| LC-03 | Record native clear, exact erase receipt, zero readback and final revalidation. While readback is held, receive zero bytes. After success receive one result and observe child retirement and lease drain. | A wrong receipt, absent clear, nonzero readback, cancellation, expiry or path change cannot release text. An uncertain cleanup requires isolation. A repeated attempt cannot dispatch. |
+
+Synthetic observations cannot establish CC-On, encrypted transfers,
+device fencing or physical erasure. Qualify those on the target platform
+with independent observations of the real device and driver. Include
+reset and reassignment while work is queued. Signed appraisals and
+one-shot v1 acceptance continue to use the CA-02 and CA-04 assumptions.
+
 ## Session-bound inference KV cache
 
 [SSOT §18.1](../docs/SSOT.md#181-optional-session-bound-inference-kv-cache)
