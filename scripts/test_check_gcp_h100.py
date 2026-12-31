@@ -1,5 +1,6 @@
 """Exercise the actual Actions entry point with an isolated HTTP transport."""
 
+import base64
 import contextlib
 import http.client
 import io
@@ -7,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -142,6 +145,164 @@ class Probe(unittest.TestCase):
 
     def test_protocol_failure_after_first_read(self):
         self.invoke(reply(), http.client.BadStatusLine(TOKEN))
+
+
+ROOT = f"projects/{PROJECT}/locations/global"
+PREF = ROOT + "/quotaPreferences/"
+NAMES = ("asb-gpu-global-one", "asb-h100-us-central1-one")
+RUN = "123456"
+HEAD = "a" * 40
+
+
+def info(regional, value="1"):
+    scope = ["us-central1", "us-east1"] if regional else ["global"]
+    return reply(regional, dimensionsInfos=[{"applicableLocations": scope, "details": {"value": value}}])
+
+
+def record(regional, **overrides):
+    data = dict(name=PREF + NAMES[regional], service="compute.googleapis.com",
+                quotaId=REGIONAL if regional else GLOBAL,
+                quotaConfig=dict(preferredValue="1", grantedValue="1"))
+    if regional:
+        data["dimensions"] = {"region": "us-central1"}
+    data.update(overrides)
+    return reply(raw=json.dumps(data).encode())
+
+
+class PrivateStatus(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # One disposable key for isolated tests. Only the public half is passed to the probe.
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.key = Path(temp.name) / "test.pem"
+        run = subprocess.run
+        run(["/usr/bin/openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072",
+             "-out", cls.key], check=True, capture_output=True)
+        public = run(["/usr/bin/openssl", "pkey", "-in", cls.key, "-pubout", "-outform", "DER"],
+                     check=True, capture_output=True).stdout
+        cls.public = base64.b64encode(public).decode("ascii")
+
+    def probe(self, *responses, key=None, failure=False):
+        out, err = io.StringIO(), io.StringIO()
+        env = dict(PROJECT_NUMBER=PROJECT, FEDERATED_TOKEN=TOKEN, GITHUB_RUN_ID=RUN, GITHUB_SHA=HEAD,
+                   STATUS_PUBLIC_KEY=self.public if key is None else key)
+        with (patch.dict(os.environ, env, clear=True), patch("http.client.HTTPSConnection") as connect,
+              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err),
+              patch("subprocess.run", wraps=subprocess.run) as processes):
+            conn = connect.return_value
+            conn.getresponse.side_effect = responses
+            if failure:
+                with self.assertRaises(SystemExit) as caught:
+                    runpy.run_path(str(PROGRAM), run_name="__main__")
+                self.assertEqual(caught.exception.code, "Private quota report unavailable")
+                self.assertEqual(out.getvalue(), "")
+            else:
+                runpy.run_path(str(PROGRAM), run_name="__main__")
+            self.assertNotIn("FEDERATED_TOKEN", os.environ)
+            self.assertEqual(err.getvalue(), "")
+            for process in processes.call_args_list:
+                self.assertEqual(process.kwargs["env"], {"LC_ALL": "C"})
+            meta = "name,quotaId,service,containerType,dimensions,dimensionsInfos(dimensions,applicableLocations,details(value,rolloutInfo))"
+            pref = "name,quotaId,service,dimensions,reconciling,quotaConfig(preferredValue,grantedValue)"
+            paths = [f"{PREFIX}{GLOBAL}?fields={meta}", f"{PREF}{NAMES[0]}?fields={pref}",
+                     f"{PREFIX}{REGIONAL}?fields={meta}", f"{PREF}{NAMES[1]}?fields={pref}"]
+            n = len(responses)
+            self.assertEqual(connect.call_args_list, [call("cloudquotas.googleapis.com", timeout=15)] * n)
+            self.assertEqual(conn.request.call_args_list, [
+                call("GET", "/v1/" + path, headers={"Authorization": "Bearer " + TOKEN,
+                     "X-Goog-User-Project": PROJECT}) for path in paths[:n]])
+            self.assertEqual(conn.close.call_count, n)
+        if failure:
+            return
+        self.assertRegex(out.getvalue(), r"\AASB_H100_SEALED=[A-Za-z0-9+/]{512}\n\Z")
+        encrypted = base64.b64decode(out.getvalue().split("=")[1].strip(), validate=True)
+        decoded = subprocess.run(["/usr/bin/openssl", "pkeyutl", "-decrypt", "-inkey", self.key,
+                                  "-pkeyopt", "rsa_padding_mode:oaep", "-pkeyopt", "rsa_oaep_md:sha256",
+                                  "-pkeyopt", "rsa_mgf1_md:sha256"], input=encrypted, check=True,
+                                 capture_output=True).stdout
+        status = json.loads(decoded)
+        self.assertEqual(status[:3], ["h100-v1", RUN, HEAD])
+        return status[3:]
+
+    def test_both_applied(self):
+        pair = self.probe(info(False), record(False), info(True), record(True))
+        self.assertEqual(pair, [["GRANTED", "POSITIVE"], ["GRANTED", "POSITIVE"]])
+
+    def test_pending_and_granted_before_rollout(self):
+        pair = self.probe(info(False, "0"), record(False, reconciling=True), info(True, "0"), record(True))
+        self.assertEqual(pair, [["PENDING", "ZERO"], ["GRANTED", "ZERO"]])
+
+    def test_denied_and_missing(self):
+        missing = reply(status=404, raw=TOKEN.encode())
+        pair = self.probe(info(False), record(False, quotaConfig={"preferredValue": "1", "grantedValue": "0"}),
+                          info(True), missing)
+        missing.read.assert_not_called()
+        self.assertEqual(pair, [["NOT_GRANTED", "POSITIVE"], ["NO_RECORD", "POSITIVE"]])
+
+    def test_absent_values_are_unknown(self):
+        pair = self.probe(reply(), record(False, quotaConfig={"preferredValue": "1"}),
+                          info(True, "-1"), record(True))
+        self.assertEqual(pair, [["UNKNOWN", "UNKNOWN"], ["GRANTED", "UNKNOWN"]])
+
+    def test_exact_region_overrides_shared_default(self):
+        exact = {"dimensions": {"region": "us-central1"}, "applicableLocations": ["us-central1"],
+                 "details": {"value": "0"}}
+        default = {"applicableLocations": ["us-central1", "us-east1"], "details": {"value": "1"}}
+        data = reply(True, dimensionsInfos=[default, exact])
+        pair = self.probe(info(False), record(False), data, record(True))
+        self.assertEqual(pair[1], ["GRANTED", "ZERO"])
+
+    def test_ambiguous_or_changing_limits(self):
+        g = {"applicableLocations": ["global"], "details": {"value": "1"}}
+        r = {"applicableLocations": ["us-central1"], "details": {"value": "1", "rolloutInfo": {}}}
+        pair = self.probe(reply(dimensionsInfos=[g, g]), record(False),
+                          reply(True, dimensionsInfos=[r]), record(True))
+        self.assertEqual(pair, [["GRANTED", "UNKNOWN"]] * 2)
+
+    def test_other_region_is_not_local(self):
+        other = {"applicableLocations": ["us-east1"], "details": {"value": "1"}}
+        pair = self.probe(info(False), record(False), reply(True, dimensionsInfos=[other]), record(True))
+        self.assertEqual(pair[1], ["GRANTED", "UNKNOWN"])
+
+    def test_no_partial_report_on_wrong_request(self):
+        for change in (dict(name=PREF + "other"), dict(service="other"), dict(quotaId=GLOBAL),
+                       dict(dimensions={"region": "us-east1"}), dict(quotaConfig={"preferredValue": "2"}),
+                       dict(reconciling="false")):
+            with self.subTest(change=change):
+                self.probe(info(False), record(False), info(True), record(True, **change), failure=True)
+
+    def test_incomplete_read_or_denial(self):
+        for response in (reply(status=403), TimeoutError(TOKEN), reply(raw=b'{"a":1,"a":2}')):
+            with self.subTest(response=type(response).__name__):
+                self.probe(info(False), response, failure=True)
+
+    def test_no_descriptor_on_bad_recipient(self):
+        self.probe(key="not valid base64", failure=True)
+        self.probe(key=base64.b64encode(b"invalid").decode(), failure=True)
+
+    def test_public_key_io_failure_hides_both_results(self):
+        with patch("tempfile.NamedTemporaryFile", side_effect=OSError(TOKEN)):
+            self.probe(info(False), record(False), info(True), record(True), failure=True)
+
+    def test_descriptor_missing_is_not_preference_absence(self):
+        self.probe(reply(status=404), failure=True)
+
+    def test_exact_region_conflicts_with_location(self):
+        exact = {"dimensions": {"region": "us-central1"}, "applicableLocations": ["us-east1"],
+                 "details": {"value": "1"}}
+        fallback = {"applicableLocations": ["us-central1"], "details": {"value": "1"}}
+        pair = self.probe(info(False, True), record(False),
+                          reply(True, dimensionsInfos=[fallback, exact]), record(True))
+        self.assertEqual(pair, [["GRANTED", "UNKNOWN"]] * 2)
+
+    def test_unexpected_global_preference_scope(self):
+        self.probe(info(False), record(False, dimensions={"region": "us-central1"}), failure=True)
+
+    def test_late_read_errors(self):
+        for last in (reply(status=401), reply(status=302), reply(raw=b"X" * 8193)):
+            with self.subTest(last=last.status):
+                self.probe(info(False), record(False), info(True), last, failure=True)
 
 
 if __name__ == "__main__":

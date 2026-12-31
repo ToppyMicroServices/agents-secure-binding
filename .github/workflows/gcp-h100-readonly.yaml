@@ -9,6 +9,12 @@ on:
       - scripts/test_check_gcp_h100.py
       - docs/gcp-h100-readonly.md
   workflow_dispatch:
+    inputs:
+      status_public_key:
+        description: Optional one-time public recipient (RSA-3072 SPKI DER, base64) for private request status
+        type: string
+        required: false
+        default: ''
 
 permissions: {}
 
@@ -33,6 +39,8 @@ jobs:
       github.repository_id == '1277741347' &&
       github.repository_owner_id == '216722720' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.status_public_key == '' ||
+        (github.actor_id == '42225585' && github.actor == github.triggering_actor && github.run_attempt == '1')) &&
       github.workflow_ref == 'ToppyMicroServices/agents-secure-binding/.github/workflows/gcp-h100-readonly.yaml@refs/heads/main'
     environment: gcp-h100-readonly
     runs-on: ubuntu-24.04
@@ -65,5 +73,6 @@ jobs:
       - name: Check quota metadata
         env:
           PROJECT_NUMBER: ${{ secrets.ASB_GCP_PROJECT_NUMBER }}
+          STATUS_PUBLIC_KEY: ${{ inputs.status_public_key }}
           FEDERATED_TOKEN: ${{ steps.auth.outputs.auth_token }}
         run: python3 -I -B -S scripts/check-gcp-h100.py
