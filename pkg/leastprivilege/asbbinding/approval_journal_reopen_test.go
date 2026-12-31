@@ -111,9 +111,10 @@ func (a *scopeTrial) reopenJournal(t *testing.T, row string) {
 }
 
 func TestApprovalJournalReopen(t *testing.T) {
-	for _, policy := range []string{"confirm_each", "prior_approval"} {
+	const priorApproval = "prior_approval"
+	for _, policy := range []string{"confirm_each", priorApproval} {
 		t.Run(policy, func(t *testing.T) {
-			prior := policy == "prior_approval"
+			prior := policy == priorApproval
 			var trace scopeTrace
 			runUnusedApproval(t, &trace, prior, false, true)
 			runUnusedApproval(t, &trace, prior, true, true)
