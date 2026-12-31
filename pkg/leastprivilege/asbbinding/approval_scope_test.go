@@ -154,7 +154,7 @@ func (a *scopeTrial) execute(t *testing.T, op Operation, cap lp.Capability) {
 		len(a.trace.steps), ob.status, ob.code, ob.runs, ob.dispatches, strings.Count(ob.delivery, "\n"))
 }
 
-func runUnusedApproval(t *testing.T, trace *scopeTrace, prior, retry bool) {
+func runUnusedApproval(t *testing.T, trace *scopeTrace, prior, retry bool, reopen ...bool) {
 	t.Helper()
 	a := newScopeTrial(t, trace, retry)
 	original := a.f.op
@@ -171,11 +171,18 @@ func runUnusedApproval(t *testing.T, trace *scopeTrace, prior, retry bool) {
 	}
 	a.execute(t, changed, cap)
 	a.checkOriginal(t, original, cap)
+	if len(reopen) != 0 && reopen[0] {
+		a.reopenJournal(t, row)
+		a.checkOriginal(t, original, cap)
+	}
 	a.execute(t, original, cap)
 	a.finish(t, row)
+	if len(reopen) != 0 && reopen[0] {
+		a.checkJournalUses(t)
+	}
 }
 
-func runSingleUse(t *testing.T, trace *scopeTrace, prior bool) {
+func runSingleUse(t *testing.T, trace *scopeTrace, prior bool, reopen ...bool) {
 	t.Helper()
 	a := newScopeTrial(t, trace, false)
 	first := a.f.op
@@ -194,12 +201,21 @@ func runSingleUse(t *testing.T, trace *scopeTrace, prior bool) {
 		t.Fatal("expected two capabilities for one mandate")
 	}
 	a.execute(t, first, cap)
+	if len(reopen) != 0 && reopen[0] {
+		a.reopenJournal(t, "K")
+	}
 	a.execute(t, second, reissued)
+	if len(reopen) != 0 && reopen[0] {
+		a.checkJournalUses(t)
+	}
 	renewed := first
 	renewed.ID, renewed.MandateID = "renewed-read", "renewed-mandate"
 	fresh := a.approve(t, renewed, false)
 	a.execute(t, renewed, fresh)
 	a.finish(t, "K")
+	if len(reopen) != 0 && reopen[0] {
+		a.checkJournalUses(t)
+	}
 }
 
 type scopeEffects struct{ permitted, unauthorized int }
