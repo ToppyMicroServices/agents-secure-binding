@@ -1,0 +1,69 @@
+name: GCP H100 read-only
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/gcp-h100-readonly.yaml
+      - scripts/check-gcp-h100.py
+      - scripts/test_check_gcp_h100.py
+      - docs/gcp-h100-readonly.md
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  offline:
+    name: Offline quota probe tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -I -B -S scripts/test_check_gcp_h100.py -v
+
+  probe:
+    name: Read both Google quota descriptors
+    needs: offline
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1277741347' &&
+      github.repository_owner_id == '216722720' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      github.workflow_ref == 'ToppyMicroServices/agents-secure-binding/.github/workflows/gcp-h100-readonly.yaml@refs/heads/main'
+    environment: gcp-h100-readonly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/check-gcp-h100.py
+          sparse-checkout-cone-mode: false
+      - name: Require the environment project number
+        env:
+          PROJECT_NUMBER: ${{ secrets.ASB_GCP_PROJECT_NUMBER }}
+        shell: bash
+        run: |
+          if [[ ! "$PROJECT_NUMBER" =~ ^[1-9][0-9]{0,18}$ ]]; then
+            echo '::error::Missing or invalid GCP project number'
+            exit 1
+          fi
+      - name: Exchange the job identity with Google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        id: auth
+        with:
+          workload_identity_provider: projects/${{ secrets.ASB_GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/asb-github-ro/providers/github
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Check quota metadata
+        env:
+          PROJECT_NUMBER: ${{ secrets.ASB_GCP_PROJECT_NUMBER }}
+          FEDERATED_TOKEN: ${{ steps.auth.outputs.auth_token }}
+        run: python3 -I -B -S scripts/check-gcp-h100.py
