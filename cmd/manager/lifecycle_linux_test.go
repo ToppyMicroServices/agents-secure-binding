@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -84,10 +85,13 @@ func TestManagerLifecycle(t *testing.T) {
 
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
+			// TempDir permissions depend on umask. Exercise the Manager's
+			// creation of a private state root instead of inheriting them.
+			state := filepath.Join(t.TempDir(), "state")
 			cmd := exec.CommandContext(ctx, self, "-test.run=^TestManagerLifecycle$")
 			cmd.Env = []string{
 				"ASB_MANAGER_TEST_CHILD=1", "GORACE=atexit_sleep_ms=0",
-				"MANAGER_STATE_DIR=" + t.TempDir(), "MANAGER_INSTANCE_ID=manager-lifecycle-test",
+				"MANAGER_STATE_DIR=" + state, "MANAGER_INSTANCE_ID=manager-lifecycle-test",
 				"MANAGER_HTTP_HOST=" + cfg.Host, "MANAGER_HTTP_PORT=" + port,
 				"MANAGER_GRPC_HOST=" + cfg.Host, "MANAGER_GRPC_PORT=0",
 				"MANAGER_GRPC_SERVER_CERT=" + cfg.CertFile, "MANAGER_GRPC_SERVER_KEY=" + cfg.KeyFile,
@@ -135,11 +139,17 @@ func TestManagerLifecycle(t *testing.T) {
 					require.NotContains(t, logs, "Shutting down manager service")
 					require.NotContains(t, logs, ":65536")
 					require.NotContains(t, logs, " 65536:")
+					_, err := os.Stat(state)
+					require.ErrorIs(t, err, os.ErrNotExist)
 					require.Zero(t, posts.Load())
 					return
 				}
 				require.Equal(t, 1, strings.Count(logs, "gRPC server shutdown at"))
 			}
+			info, err := os.Stat(state)
+			require.NoError(t, err)
+			require.True(t, info.IsDir())
+			require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 			require.Equal(t, int32(1), posts.Load())
 		})
 	}
