@@ -4,10 +4,6 @@ on:
   push:
     branches: [main, test/asb-linux-discovery]
   pull_request:
-    paths:
-      - '.github/workflows/discovery-linux.yaml'
-      - 'pkg/agtp/discovery/**'
-      - 'examples/agtp-agent-interaction/**'
   workflow_dispatch:
 
 permissions:
@@ -32,42 +28,19 @@ jobs:
 
       - name: Select from the complete diff
         id: plan
-        if: github.event_name == 'push' && github.ref_type == 'branch' && !github.event.created && !github.event.deleted
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch' && !github.event.created && !github.event.deleted)
         continue-on-error: true
-        shell: python3 -I {0}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          import os
-          import subprocess
-
-          def git(*args):
-              return subprocess.check_output(["git", *args])
-
-          # Only explicit exclusions may skip a check. Missing output runs it.
-          base, head = os.environ["BASE"], os.environ["HEAD_SHA"]
-          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-              bases = git("merge-base", "--all", base, head).splitlines()
-              if len(bases) != 1:
-                  raise SystemExit(0)
-              base = bases[0].decode()
-          raw = git("diff", "--name-only", "-z", "--no-renames",
-                    "--ignore-submodules=none", base, head, "--")
-          if not raw:
-              raise SystemExit(0)
-          paths = set(os.fsdecode(raw[:-1]).split("\0"))
-          if all(p.startswith("formal/") or (p.startswith("docs/") and p.endswith(".md"))
-                 or p in {"README.md", "CHANGELOG.md", "CONTRIBUTING.md"} for p in paths):
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  print("heavy=skip", file=out)
+        run: python3 -I scripts/ci_scope.py discovery
 
       - uses: actions/setup-go@v5
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         with:
           go-version: 1.26.12
       - name: Record Linux runtime
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         run: |
           test "$(uname -s)" = Linux
           mkdir -p evidence
@@ -75,27 +48,27 @@ jobs:
           go version >> evidence/runtime.txt
           git rev-parse HEAD > evidence/source-commit.txt
       - name: Verify and test discovery and interaction
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         run: |
           set -o pipefail
           go mod verify
           go vet ./pkg/agtp/discovery/... ./examples/agtp-agent-interaction
           go test -race -count=1 -json ./pkg/agtp/discovery/... ./examples/agtp-agent-interaction | tee evidence/tests.jsonl
       - name: Run Linux interface integration
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         run: |
           set -o pipefail
           interface_ip=$(ip -j -4 address show scope global | python3 -c 'import json,sys,ipaddress; print(next(a["local"] for i in json.load(sys.stdin) for a in i["addr_info"] if ipaddress.ip_address(a["local"]).is_private))')
           ASB_DISCOVERY_LAN_TEST_ADDR="$interface_ip" go test -race -count=1 -json ./pkg/agtp/discovery/peer -run '^TestLANInterfaceDiscovery$' | tee evidence/linux-interface-tests.jsonl
       - name: Run separate agents
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         run: |
           go build -o "$RUNNER_TEMP/asb-agent-interaction" ./examples/agtp-agent-interaction
           "$RUNNER_TEMP/asb-agent-interaction" --report evidence/interaction.json
           jq -e '.passed and .distinct_processes and .distinct_tls_keys and .discovery.dht_found and .result.sum == 31 and .result.executions == 1 and .without_task_proof_status == 401 and .authorized_status == 200' evidence/interaction.json
           sha256sum "$RUNNER_TEMP/asb-agent-interaction" > evidence/binary.sha256
       - name: Run three private Linux network namespaces
-        if: steps.plan.outputs.heavy != 'skip'
+        if: steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip'
         run: |
           set -o pipefail
           go test -race -c -o "$RUNNER_TEMP/asb-interaction.test" ./examples/agtp-agent-interaction
@@ -104,7 +77,7 @@ jobs:
           sudo chown "$(id -u):$(id -g)" evidence/network-namespaces.json
           jq -e '.os == "linux" and .host_count == 1 and .distinct_network_namespaces and .network_cleanup_passed and .interaction.passed and .interaction.authorized_status == 200 and .interaction.without_task_proof_status == 401' evidence/network-namespaces.json
       - name: Upload non-secret evidence
-        if: (always()) && steps.plan.outputs.heavy != 'skip'
+        if: always() && (steps.plan.outcome != 'success' || steps.plan.outputs.heavy != 'skip')
         uses: actions/upload-artifact@v4
         with:
           name: asb-discovery-linux-${{ github.run_id }}

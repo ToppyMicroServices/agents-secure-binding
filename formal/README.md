@@ -64,6 +64,18 @@ The [formal workflow](../.github/workflows/asb-formal.yaml) runs Quint,
 Tamarin, ProVerif and TLC in independent jobs. The
 [core](../.github/workflows/asb-core.yaml) and
 [production](../.github/workflows/main.yaml) jobs run the Go tests separately.
+
+Every PR targeting main and every main push enters formal verification.
+The SSOT check always runs. Only a nonempty diff confined to the four
+model directories can exclude unaffected model jobs. The
+[Discovery workflow](../.github/workflows/discovery-linux.yaml) enters on
+all PRs and its configured branch pushes. It can skip the Linux tests
+only for changes confined to `formal/`, Markdown under `docs/`, and the root
+`README.md`, `CHANGELOG.md` and `CONTRIBUTING.md`. Both selectors compare the
+unique merge base to the PR head or the before and after commits on push.
+Manual runs, empty or uncertain comparisons, and unclassified paths keep
+all checks. Run `python3 -I scripts/test_ci_scope.py` to test selection.
+
 With the tools listed in the linked READMEs on `PATH`, run from the root
 
 ```sh
