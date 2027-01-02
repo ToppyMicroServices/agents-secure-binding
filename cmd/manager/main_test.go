@@ -58,7 +58,8 @@ func TestManagerRequiresMTLSOnEveryBind(t *testing.T) {
 	}
 }
 
-func TestManagerValidatesMTLSCredentials(t *testing.T) {
+func testManagerMTLS(t *testing.T) smqserver.Config {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	certificate := &x509.Certificate{
@@ -71,13 +72,17 @@ func TestManagerValidatesMTLSCredentials(t *testing.T) {
 	require.NoError(t, err)
 	certPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
-	cfg := smqserver.Config{Host: "127.0.0.1", CertFile: certPEM, KeyFile: keyPEM, ClientCAFile: certPEM}
+	return smqserver.Config{Host: "127.0.0.1", CertFile: certPEM, KeyFile: keyPEM, ClientCAFile: certPEM}
+}
+
+func TestManagerValidatesMTLSCredentials(t *testing.T) {
+	cfg := testManagerMTLS(t)
 	require.NoError(t, validateManagerGRPCConfig(cfg))
 	cfg.ClientCAFile = "invalid CA"
 	require.Error(t, validateManagerGRPCConfig(cfg))
 	cfg.ClientCAFile = filepath.Join(t.TempDir(), "empty.pem")
 	require.NoError(t, os.WriteFile(cfg.ClientCAFile, nil, 0o600))
 	require.Error(t, validateManagerGRPCConfig(cfg))
-	cfg.ClientCAFile, cfg.KeyFile = certPEM, "invalid key"
+	cfg.ClientCAFile, cfg.KeyFile = cfg.CertFile, "invalid key"
 	require.Error(t, validateManagerGRPCConfig(cfg))
 }

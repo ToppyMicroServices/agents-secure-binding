@@ -5,13 +5,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
 	"net"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	mglog "github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/logging"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/metrics"
@@ -55,21 +58,35 @@ type config struct {
 }
 
 func main() {
-	ctx, cancel := context.WithCancel(context.Background())
-	g, ctx := errgroup.WithContext(ctx)
+	os.Exit(run())
+}
 
+func run() (exitCode int) {
 	var cfg config
 	if err := env.Parse(&cfg); err != nil {
-		log.Fatalf("failed to load %s configuration : %s", svcName, err)
+		// Parser errors may echo the configured URL. Report the field only.
+		var field env.ParseError
+		if errors.As(err, &field) {
+			log.Printf("invalid manager configuration field %s", field.Name)
+		} else {
+			log.Print("failed to load manager configuration")
+		}
+		return 1
 	}
 
 	logger, err := mglog.New(os.Stdout, cfg.LogLevel)
 	if err != nil {
-		log.Fatal(err.Error())
+		log.Print("invalid MANAGER_LOG_LEVEL")
+		return 1
 	}
 
-	var exitCode int
-	defer mglog.ExitWithError(&exitCode)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	g, ctx := errgroup.WithContext(ctx)
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGABRT)
+	defer signal.Stop(signals)
 
 	if cfg.InstanceID == "" {
 		cfg.InstanceID = uuid.NewString()
@@ -77,11 +94,16 @@ func main() {
 
 	tp, err := runtimetracing.NewProvider(ctx, svcName, cfg.JaegerURL, cfg.InstanceID, cfg.TraceRatio)
 	if err != nil {
-		logger.Error(fmt.Sprintf("Failed to init Jaeger: %s", err))
+		logger.Error("failed to initialize manager tracing, check ASB_JAEGER_URL and OTLP configuration")
+		return 1
 	}
 	defer func() {
-		if err := tp.Shutdown(ctx); err != nil {
-			logger.Error(fmt.Sprintf("Error shutting down tracer provider: %v", err))
+		// Wait cancels the group context. Flush after the service ends its
+		// shutdown span, even if a listener or the collector failed.
+		drain, stop := context.WithTimeout(context.Background(), smqserver.StopWaitTime)
+		defer stop()
+		if err := tp.Shutdown(drain); err != nil {
+			logger.Error("error shutting down tracer provider")
 		}
 	}()
 	tracer := tp.Tracer(svcName)
@@ -89,8 +111,7 @@ func main() {
 	qemuCfg, err := qemu.NewConfig()
 	if err != nil {
 		logger.Error(fmt.Sprintf("failed to create config: %v", err))
-		exitCode = 1
-		return
+		return 1
 	}
 
 	if qemuCfg.EnableTDX {
@@ -103,47 +124,50 @@ func main() {
 
 	if err := env.ParseWithOptions(qemuCfg, env.Options{Prefix: envPrefixQemu}); err != nil {
 		logger.Error(fmt.Sprintf("failed to load QEMU configuration: %s", err))
-		exitCode = 1
-		return
+		return 1
 	}
 	args, err := qemuCfg.ConstructQemuArgsChecked()
 	if err != nil {
 		logger.Error(fmt.Sprintf("invalid QEMU security configuration: %s", err))
-		exitCode = 1
-		return
+		return 1
 	}
 	logger.Info(strings.Join(args, " "))
 
 	managerGRPCConfig := smqserver.Config{}
 	if err := env.ParseWithOptions(&managerGRPCConfig, env.Options{Prefix: envPrefixGRPC}); err != nil {
-		logger.Error(fmt.Sprintf("failed to load %s gRPC client configuration : %s", svcName, err))
-		exitCode = 1
-		return
+		logger.Error("failed to load manager gRPC server configuration")
+		return 1
+	}
+	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", managerGRPCConfig.Port); err != nil {
+		logger.Error("invalid manager gRPC server port")
+		return 1
 	}
 	if err := validateManagerGRPCConfig(managerGRPCConfig); err != nil {
 		logger.Error(err.Error())
-		exitCode = 1
-		return
+		return 1
 	}
 
 	httpServerConfig := smqserver.Config{Port: defSvcHTTPPort}
 	if err := env.ParseWithOptions(&httpServerConfig, env.Options{Prefix: envPrefixHTTP}); err != nil {
-		logger.Error(fmt.Sprintf("failed to load %s gRPC server configuration : %s", svcName, err))
+		logger.Error("failed to load manager HTTP server configuration")
+		return 1
+	}
+	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", httpServerConfig.Port); err != nil {
+		logger.Error("invalid manager HTTP server port")
+		return 1
 	}
 	warnIfPublicWithoutTLS(logger, "Manager HTTP", httpServerConfig)
 
 	svc, err := newService(logger, tracer, *qemuCfg, cfg.AttestationPolicyBinaryPath, cfg.PcrValues, cfg.SigningKeyPath, cfg.EosVersion, cfg.MaxVMs)
 	if err != nil {
 		logger.Error(err.Error())
-		exitCode = 1
-		return
+		return 1
 	}
 
 	defer func() {
 		if err := svc.Shutdown(); err != nil {
 			logger.Error(err.Error())
 			exitCode = 1
-			return
 		}
 	}()
 
@@ -156,21 +180,25 @@ func main() {
 
 	hs := httpserver.NewServer(ctx, cancel, svcName, httpServerConfig, http.MakeHandler(chi.NewMux(), svcName, cfg.InstanceID), logger)
 
+	g.Go(gs.Start)
+	g.Go(hs.Start)
 	g.Go(func() error {
-		return gs.Start()
-	})
-
-	g.Go(func() error {
-		return hs.Start()
-	})
-
-	g.Go(func() error {
-		return smqserver.StopSignalHandler(ctx, cancel, logger, svcName, gs, hs)
+		// Each Start owns its Stop on cancellation. Do not stop either
+		// server a second time from the signal handler.
+		select {
+		case sig := <-signals:
+			logger.Info(fmt.Sprintf("%s service shutdown by signal: %s", svcName, sig))
+			cancel()
+		case <-ctx.Done():
+		}
+		return nil
 	})
 
 	if err := g.Wait(); err != nil {
 		logger.Error(fmt.Sprintf("%s service terminated: %s", svcName, err))
+		return 1
 	}
+	return 0
 }
 
 func newService(logger *slog.Logger, tracer trace.Tracer, qemuCfg qemu.Config, attestationPolicyBinaryPath string, pcrValuesFilePath string, signingKeyPath string, eosVersion string, maxVMs int) (manager.Service, error) {

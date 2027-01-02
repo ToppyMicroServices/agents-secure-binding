@@ -24,7 +24,7 @@ Current product-facing environment names:
 | `MANAGER_LOG_LEVEL` | Manager log level | `info` |
 | `ASB_JAEGER_URL` | OTLP/Jaeger endpoint URL | `http://localhost:4318` |
 | `ASB_JAEGER_TRACE_RATIO` | Trace sampling ratio | `1.0` |
-| `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | OTLP/HTTP export budget per trace batch, in milliseconds | `OTEL_EXPORTER_OTLP_TIMEOUT` or `10000` |
+| `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | OTLP/HTTP export budget per trace batch, in milliseconds | `OTEL_EXPORTER_OTLP_TIMEOUT` or `3000` on loopback, `10000` elsewhere |
 | `MANAGER_INSTANCE_ID` | Stable instance identifier | generated when empty |
 | `MANAGER_STATE_DIR` | Private VM state directory | `/var/lib/agents-secure-binding-manager` |
 | `MANAGER_ATTESTATION_POLICY_BINARY_PATH` | Attestation policy helper path | `../../build` |
@@ -33,12 +33,29 @@ Current product-facing environment names:
 | `MANAGER_MAX_VMS` | Maximum managed VM count | `10` |
 | `MANAGER_CORIM_SIGNING_KEY` | CoRIM signing key path | empty |
 
-The Manager exports traces asynchronously. The v1.48.0 OTLP/HTTP exporter
-retries refused connections, so an unavailable collector can consume the
-entire batch budget. Set a shorter positive trace timeout to limit time
-spent on retries at the cost of dropping more batches during outages.
-An earlier caller deadline can end a flush sooner. A successful provider
-shutdown alone does not confirm collector receipt.
+The Manager exports traces asynchronously. With neither timeout set,
+localhost and loopback collectors get a three-second batch budget and a
+jittered first retry around one second. The v1.48.0 OTLP/HTTP exporter
+retries refused connections. The shorter local budget limits waiting but
+can drop more batches during an outage. Remote HTTPS keeps the SDK defaults.
+An explicit positive timeout uses the SDK retry policy. The trace-specific
+value takes precedence over the generic value. An earlier caller deadline
+can end a flush sooner.
+
+The Manager rejects unparseable trace URLs, unsupported schemes, missing
+collector hosts, explicit destination ports outside 1–65535 and remote
+plain HTTP. It also rejects listener setting parse errors and invalid TCP
+ports before initializing the service. Listeners can still request an
+ephemeral port with zero. A bind failure after initialization stops the
+other server and yields a nonzero exit. Startup does not check collector
+reachability.
+
+On SIGINT, SIGTERM or SIGABRT, the Manager asks
+each server to stop once, closes the service, then gives trace shutdown
+a separate five-second deadline even if the export timeout is longer.
+This deadline covers only the final trace drain. A collector outage can
+lose spans without turning a clean service stop into a failure. Confirm
+delivery at the collector when it matters.
 
 Manager gRPC requires mTLS on every bind address, including loopback. Configure
 `MANAGER_GRPC_SERVER_CERT`, `MANAGER_GRPC_SERVER_KEY`, and
