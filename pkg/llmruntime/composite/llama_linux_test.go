@@ -105,8 +105,9 @@ func (f *llamaFixture) expect(t *testing.T, effects string, commits, closed, iso
 	if got := f.read("effects"); got != effects {
 		t.Fatalf("effects %q, want %q", got, effects)
 	}
-	if f.commits() != commits || f.closed != closed || f.isolated != isolated || f.acquired != f.unlocked {
-		t.Fatalf("replay %d close %d quarantine %d acquired/unlocked %d/%d", f.commits(), f.closed, f.isolated, f.acquired, f.unlocked)
+	acquired, unlocked := f.pathCounts()
+	if f.commits() != commits || f.closed != closed || f.isolated != isolated || acquired != unlocked {
+		t.Fatalf("replay %d close %d quarantine %d acquired/unlocked %d/%d", f.commits(), f.closed, f.isolated, acquired, unlocked)
 	}
 	if closed+isolated > 0 {
 		work := f.challenge.Work
