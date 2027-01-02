@@ -3,46 +3,8 @@ name: ASB Formal Verification
 on:
   pull_request:
     branches: [main]
-    paths:
-      - ".github/workflows/asb-formal.yaml"
-      - "formal/**"
-      - "docs/SSOT.*"
-      - "docs/ietf-draft-alignment.md"
-      - "scripts/render-ssot.sh"
-      - "docs/asb-taskcoord-human-request-binding-v1.md"
-      - "docs/agent-to-human-relay-v1.md"
-      - "pkg/humanrelay/**"
-      - "pkg/taskcoord/**"
-      - "pkg/agtp/gatewayroute/**"
-      - "pkg/operationjournal/**"
-      - "examples/a2a-multiprocess/operation*.go"
-      - "docs/draft06-a2a-profile.md"
-      - "docs/production-deployment-profile.md"
-      - "docs/redis-failover-runbook.md"
-      - "pkg/clients/identity_jwt*.go"
-      - "pkg/atls/identitypolicy/**"
-      - "pkg/production/**"
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/asb-formal.yaml"
-      - "formal/**"
-      - "docs/SSOT.*"
-      - "docs/ietf-draft-alignment.md"
-      - "scripts/render-ssot.sh"
-      - "docs/asb-taskcoord-human-request-binding-v1.md"
-      - "docs/agent-to-human-relay-v1.md"
-      - "pkg/humanrelay/**"
-      - "pkg/taskcoord/**"
-      - "pkg/agtp/gatewayroute/**"
-      - "pkg/operationjournal/**"
-      - "examples/a2a-multiprocess/operation*.go"
-      - "docs/draft06-a2a-profile.md"
-      - "docs/production-deployment-profile.md"
-      - "docs/redis-failover-runbook.md"
-      - "pkg/clients/identity_jwt*.go"
-      - "pkg/atls/identitypolicy/**"
-      - "pkg/production/**"
   workflow_dispatch:
 
 permissions:
@@ -57,10 +19,10 @@ jobs:
     permissions:
       contents: read
     outputs:
-      quint: ${{ steps.plan.outputs.quint }}
-      proverif: ${{ steps.plan.outputs.proverif }}
-      tamarin: ${{ steps.plan.outputs.tamarin }}
-      tla: ${{ steps.plan.outputs.tla }}
+      quint: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.quint || '' }}
+      proverif: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.proverif || '' }}
+      tamarin: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.tamarin || '' }}
+      tla: ${{ steps.plan.outcome == 'success' && steps.plan.outputs.tla || '' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -69,36 +31,10 @@ jobs:
       - name: Select from the complete diff
         id: plan
         continue-on-error: true
-        shell: python3 -I {0}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          import os
-          import subprocess
-
-          def git(*args):
-              return subprocess.check_output(["git", *args])
-
-          # Only explicit exclusions may skip a check. Missing output runs it.
-          base, head = os.environ["BASE"], os.environ["HEAD_SHA"]
-          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
-              bases = git("merge-base", "--all", base, head).splitlines()
-              if len(bases) != 1:
-                  raise SystemExit(0)
-              base = bases[0].decode()
-          raw = git("diff", "--name-only", "-z", "--no-renames",
-                    "--ignore-submodules=none", base, head, "--")
-          if not raw:
-              raise SystemExit(0)
-          paths = set(os.fsdecode(raw[:-1]).split("\0"))
-          # SSOT, cross-cutting sources and unknown paths require every model.
-          models = {"quint", "tamarin", "proverif", "tla"}
-          if all(p.startswith(tuple(f"formal/{m}/" for m in models)) for p in paths):
-              changed = {p.split("/")[1] for p in paths}
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  for model in sorted(models - changed):
-                      print(f"{model}=skip", file=out)
+        run: python3 -I scripts/ci_scope.py formal
 
   specification:
     runs-on: ubuntu-24.04
@@ -109,6 +45,8 @@ jobs:
           persist-credentials: false
       - name: Check source, renderer and published SSOT copies
         run: sh scripts/render-ssot.sh --check
+      - name: Test conservative workflow selection
+        run: python3 -I scripts/test_ci_scope.py
 
   quint:
     needs: scope
