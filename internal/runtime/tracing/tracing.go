@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/netguard"
@@ -23,6 +24,7 @@ import (
 
 var (
 	ErrMissingTraceURL     = errors.New("runtime tracing: missing trace URL")
+	ErrInvalidTracePort    = errors.New("runtime tracing: invalid trace destination port")
 	ErrMissingServiceName  = errors.New("runtime tracing: missing service name")
 	ErrUnsupportedTraceURL = errors.New("runtime tracing: unsupported trace URL scheme")
 	ErrInsecureTraceURL    = errors.New("runtime tracing: http trace URL requires localhost, loopback, or https")
@@ -53,6 +55,14 @@ func NewProvider(ctx context.Context, svcName string, traceURL url.URL, instance
 		}
 	default:
 		return nil, ErrUnsupportedTraceURL
+	}
+
+	// A collector is a destination. Unlike a listener, it cannot request
+	// an ephemeral port by specifying zero.
+	if port := traceURL.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return nil, ErrInvalidTracePort
+		}
 	}
 
 	// The SDK's first backoff can exceed a local batch's entire budget.

@@ -42,8 +42,15 @@ An explicit positive timeout uses the SDK retry policy. The trace-specific
 value takes precedence over the generic value. An earlier caller deadline
 can end a flush sooner.
 
-Invalid tracing URLs, invalid listener settings and listener failures
-cause a nonzero exit. On SIGINT, SIGTERM or SIGABRT, the Manager asks
+The Manager rejects unparseable trace URLs, unsupported schemes, missing
+collector hosts, explicit destination ports outside 1–65535 and remote
+plain HTTP. It also rejects listener setting parse errors and invalid TCP
+ports before initializing the service. Listeners can still request an
+ephemeral port with zero. A bind failure after initialization stops the
+other server and yields a nonzero exit. Startup does not check collector
+reachability.
+
+On SIGINT, SIGTERM or SIGABRT, the Manager asks
 each server to stop once, closes the service, then gives trace shutdown
 a separate five-second deadline even if the export timeout is longer.
 This deadline covers only the final trace drain. A collector outage can

@@ -39,6 +39,10 @@ func TestManagerLifecycle(t *testing.T) {
 		{"unsupported", nil, "ASB_JAEGER_URL=unsupported://marker.invalid", "tracing"},
 		{"missing host", nil, "ASB_JAEGER_URL=https:/marker", "tracing"},
 		{"malformed", nil, "ASB_JAEGER_URL=http://localhost:marker", "configuration"},
+		{"trace port range", nil, "ASB_JAEGER_URL=http://127.0.0.1:65536/marker", "tracing"},
+		{"zero destination", nil, "ASB_JAEGER_URL=https://localhost:0/marker", "tracing"},
+		{"grpc port range", nil, "MANAGER_GRPC_PORT=65536", "gRPC server port"},
+		{"http port range", nil, "MANAGER_HTTP_PORT=65536", "HTTP server port"},
 		{"grpc config", nil, "MANAGER_GRPC_SERVER_READ_TIMEOUT=marker", "gRPC server configuration"},
 		{"http config", nil, "MANAGER_HTTP_SERVER_READ_TIMEOUT=marker", "HTTP server configuration"},
 		{"busy", nil, "", "service terminated"},
@@ -128,6 +132,9 @@ func TestManagerLifecycle(t *testing.T) {
 				require.Equal(t, 1, cmd.ProcessState.ExitCode(), logs)
 				if tc.name != "busy" {
 					require.NotContains(t, logs, "server listening")
+					require.NotContains(t, logs, "Shutting down manager service")
+					require.NotContains(t, logs, ":65536")
+					require.NotContains(t, logs, " 65536:")
 					require.Zero(t, posts.Load())
 					return
 				}

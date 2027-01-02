@@ -138,6 +138,10 @@ func run() (exitCode int) {
 		logger.Error("failed to load manager gRPC server configuration")
 		return 1
 	}
+	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", managerGRPCConfig.Port); err != nil {
+		logger.Error("invalid manager gRPC server port")
+		return 1
+	}
 	if err := validateManagerGRPCConfig(managerGRPCConfig); err != nil {
 		logger.Error(err.Error())
 		return 1
@@ -146,6 +150,10 @@ func run() (exitCode int) {
 	httpServerConfig := smqserver.Config{Port: defSvcHTTPPort}
 	if err := env.ParseWithOptions(&httpServerConfig, env.Options{Prefix: envPrefixHTTP}); err != nil {
 		logger.Error("failed to load manager HTTP server configuration")
+		return 1
+	}
+	if _, err := net.DefaultResolver.LookupPort(ctx, "tcp", httpServerConfig.Port); err != nil {
+		logger.Error("invalid manager HTTP server port")
 		return 1
 	}
 	warnIfPublicWithoutTLS(logger, "Manager HTTP", httpServerConfig)
