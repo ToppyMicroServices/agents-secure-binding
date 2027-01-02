@@ -62,6 +62,21 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'status == "confirmed" and verified and atPurge == Set()'
 
+spec="$dir/KVHandoff.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants strictIsolation soleOwner oneMove validAccess boundedRetention stopWins exactCleanup
+
+# Reach a released result and confirmed cleanup, then independently
+# reach purge during source drain and during an active successor read.
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 's.phase == "destroyed" and s.stop == "purge" and seen.released == Set(2) and s.now > s.window'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 's.stop == "purge" and s.candidate == 3 and s.generation == 1 and s.worker == 1'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 's.stop == "purge" and s.generation == 2 and s.worker == 3 and seen.released == Set()'
+
 spec="$dir/CompositeAttestation.qnt"
 quint typecheck "$spec"
 quint test "$spec" --backend=typescript

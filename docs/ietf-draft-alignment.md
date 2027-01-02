@@ -87,7 +87,7 @@ The section numbers here apply to both [public SBAIP-09](https://datatracker.iet
 and the [unpublished SBAIP-10 proposal](../drafts/draft-okutomi-session-bound-agent-identity-10.xml)
 unless a revision is named. The optional ASB profiles below preserve
 Direct-Agent v1's wire format, exporter construction and replay rules.
-Selecting either one leaves the §13.2 interoperability differences above
+Selecting any of them leaves the §13.2 interoperability differences above
 in place.
 
 ### What the verifier accepts and where inference runs
@@ -177,6 +177,14 @@ and invalidation and cleanup. CA-05 requires both checks on the same
 target when both profiles apply. Continuing a task conveys neither a KV
 transfer grant nor an execution permit. The single-use CUDA worker has no
 cross-request KV reuse.
+
+The separate [ASB reconnect profile](SSOT.md#182-optional-kv-handoff-on-reconnect)
+allows one change of ownership on the same backend if local policy
+selected it before the fill. It preserves the original deadline and
+requires a fresh decision for the handoff and another for inference.
+It cannot upgrade a strict entry or transfer output from an old request.
+This optional contract has a [Quint model](../formal/MODEL_MAP.md#conditional-kv-handoff).
+No current ASB launcher implements it.
 
 The [KV and composite Tamarin theories](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
 check the profiles separately. A confirmed purge depends on a trusted
