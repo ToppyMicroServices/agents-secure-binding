@@ -24,6 +24,7 @@ Current product-facing environment names:
 | `MANAGER_LOG_LEVEL` | Manager log level | `info` |
 | `ASB_JAEGER_URL` | OTLP/Jaeger endpoint URL | `http://localhost:4318` |
 | `ASB_JAEGER_TRACE_RATIO` | Trace sampling ratio | `1.0` |
+| `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` | OTLP/HTTP export budget per trace batch, in milliseconds | `OTEL_EXPORTER_OTLP_TIMEOUT` or `10000` |
 | `MANAGER_INSTANCE_ID` | Stable instance identifier | generated when empty |
 | `MANAGER_STATE_DIR` | Private VM state directory | `/var/lib/agents-secure-binding-manager` |
 | `MANAGER_ATTESTATION_POLICY_BINARY_PATH` | Attestation policy helper path | `../../build` |
@@ -31,6 +32,13 @@ Current product-facing environment names:
 | `MANAGER_EOS_VERSION` | Expected runtime image version | empty |
 | `MANAGER_MAX_VMS` | Maximum managed VM count | `10` |
 | `MANAGER_CORIM_SIGNING_KEY` | CoRIM signing key path | empty |
+
+The Manager exports traces asynchronously. The v1.48.0 OTLP/HTTP exporter
+retries refused connections, so an unavailable collector can consume the
+entire batch budget. Set a shorter positive trace timeout to limit time
+spent on retries at the cost of dropping more batches during outages.
+An earlier caller deadline can end a flush sooner. A successful provider
+shutdown alone does not confirm collector receipt.
 
 Manager gRPC requires mTLS on every bind address, including loopback. Configure
 `MANAGER_GRPC_SERVER_CERT`, `MANAGER_GRPC_SERVER_KEY`, and
