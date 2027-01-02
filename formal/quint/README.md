@@ -14,7 +14,7 @@ formal/quint/run.sh
 ```
 
 The runner uses the TypeScript evaluator for six V2, thirteen production,
-sixteen session KV and thirteen composite attestation examples, then TLC
+sixteen session KV, thirteen composite attestation and six llama.cpp examples, then TLC
 for each finite graph.
 Quint starts the Apalache 0.62.4
 compiler on port 8822. Run one checker at a time on an isolated worker.
@@ -201,3 +201,22 @@ restart retires both permissions. A new attempt in a new session is
 covered separately in [Tamarin](../tamarin/README.md#composite-attestation).
 The finite search does not establish progress, detection latency, key
 retirement or physical GPU isolation.
+
+## Single-request llama.cpp
+
+[LlamaCleanup.qnt](LlamaCleanup.qnt) models [LC-01 through LC-03](../../docs/SSOT.md#1131-single-request-llamacpp-on-nvidia)
+for one accepted job and one slot. Two target values represent the
+approved execution and a changed one. Each observation can be valid
+or invalid. The graph collapses repeated tensor operations into one
+upload, execution and download. It orders cleanup facts logically,
+independent of scheduling between the two pipes and HTTP.
+
+With Quint 0.35.0 and Apalache 0.62.4, TLC explored the finite graph to
+exhaustion in 34 distinct states at depth 10. `oneAttempt`, `executed`
+and `verifiedRelease` held. Separate searches reached a successful release
+and cleanup under a fence without release. In a control copy, permitting
+release directly after the receipt violated `verifiedRelease` at depth 8.
+The six explicit runs also cover a different peer, stale cleanup,
+remaining tokens, a lost receipt and cancellation. The model assumes the
+truth of observations, valid v1 admission and an effective device fence.
+It proves no liveness, hardware behavior or cross-session KV policy.

@@ -43,10 +43,13 @@ type reply struct {
 // Exactly one invocation owns both anonymous pipes. There is no route,
 // shared socket, client-selected backend or other outstanding request.
 type worker struct {
-	pid    int
-	input  io.WriteCloser
-	output *bufio.Reader
-	stop   func() error
+	llama     *llmruntime.LlamaCUDA
+	interrupt func()
+	ready     func() error
+	pid       int
+	input     io.WriteCloser
+	output    *bufio.Reader
+	stop      func() error
 }
 
 func launch(ctx context.Context, cfg llmruntime.ManagedModelConfig) (*worker, error) {
@@ -120,7 +123,7 @@ func (w *worker) read(stage string, work Execution) (reply, error) {
 		return reply{}, ErrDenied
 	}
 	r := reply{Stage: fields["stage"], Device: fields["device"], Context: fields["context"], Text: fields["text"]}
-	if r.Stage != stage || r.Device != work.Device ||
+	if (stage != "" && r.Stage != stage) || r.Device != work.Device ||
 		(work.Context != "" && r.Context != work.Context) {
 		return reply{}, ErrDenied
 	}

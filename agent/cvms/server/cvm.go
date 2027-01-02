@@ -18,6 +18,7 @@ import (
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent"
 	agentgrpc "github.com/ToppyMicroServices/agents-secure-binding/v2/agent/api/grpc"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/auth"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/grpcstats"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/netguard"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
@@ -74,7 +75,7 @@ func (as *agentServer) Start(cfg agent.AgentConfig, cmp agent.Computation) error
 	}
 
 	grpcServerOptions := []grpc.ServerOption{
-		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+		grpc.StatsHandler(grpcstats.ProtectResult(otelgrpc.NewServerHandler())),
 	}
 
 	// Add authentication interceptors

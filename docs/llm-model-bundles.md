@@ -46,6 +46,12 @@ must refuse dispatch when it cannot verify the backend's guarantees.
 
 ## Managed llama.cpp slot cleanup
 
+For protected CPU-to-GPU inference on NVIDIA, select
+[`composite.BeginLlama`](composite-attestation.md#connecting-an-application)
+with the [guarded build](../integrations/llama/README.md) and independent
+platform enforcement. The ordinary managed constructors below verify
+slot cleanup only. A device flag does not select SSOT §11.3.
+
 The single-GGUF and GGUF bundle launchers use one exclusive slot per
 private server. They set `--parallel 1 --slots --cache-ram 0 --ctx-checkpoints 0`
 and never enable the disk prompt cache. Startup verifies the slot API over

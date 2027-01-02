@@ -2,9 +2,9 @@
 
 The [Go controller](../pkg/llmruntime/composite) implements the signed
 appraisal option of [SSOT §11.3](SSOT.md#113-optional-composite-attestation-profile).
-It admits one invocation of a local Transformers worker on one NVIDIA GPU.
-Existing production v1 callers, the debug lab, GGUF and remote APIs keep
-their existing behavior. None demonstrates this profile by default.
+It admits one invocation on one NVIDIA GPU. Choose a local Transformers
+worker or the [guarded llama.cpp build](../integrations/llama/README.md).
+Ordinary GGUF, remote APIs and the debug lab do not select the profile.
 
 **Deployment status.** ASB checks two signed appraisal results, runs a
 private worker and checks its observed CUDA target. A deployment must
@@ -38,7 +38,8 @@ authentication. Do not offer an alternate provider on failure.
    bounded framing and no read-ahead. Validate the serving endpoint before
    entrusting it with plaintext. This API assumes the controller already
    holds the request. It cannot protect earlier delivery to a proxy.
-2. Use `composite.Begin(cfg, channel, request)` with required attested
+2. Use `composite.Begin(cfg, channel, request)` for Transformers or
+   `composite.BeginLlama(cfg, channel, request)` for GGUF with required attested
    production v1, expected service, tenant, Agent, task and an authorized
    generation capability. Keep the policy immutable. Change its revision
    on any policy change and invalidate active leases. Supply a trusted
@@ -59,7 +60,7 @@ authentication. Do not offer an alternate provider on failure.
    on `ErrCleanup`. Output may already have arrived. Cancelled attempts
    and consumed reservations stay consumed.
 
-The action is Go `encoding/json.Marshal` of an ordered string record with
+The action is Go `encoding/json.Marshal` of an ordered record with string
 fields `Profile, Revision, Operation, Service, Tenant, Agent, Task,
 Capability, Endpoint, DeviceKey, Runtime, Python, Model, Input`.
 `Operation` is `generate`. `Input` hashes the Go JSON encoding of
@@ -67,6 +68,10 @@ Capability, Endpoint, DeviceKey, Runtime, Python, Model, Input`.
 DER SubjectPublicKeyInfo. `DeviceKey` identifies the authenticated GPU
 channel key. Runtime, interpreter and bundle manifest digests pin the
 approved stack. Digests here use `sha256:` and lowercase hexadecimal.
+For llama.cpp, `Python` is empty. A final `Llama` object contains
+`Profile` (`llama.cpp/cuda-slot-v1`), `Server` (executable digest) and
+`Device` (expected GPU UUID), in that order. The Agent must check the
+entire object. The existing Transformers action omits it.
 No v1 token, exporter input format or replay domain changes.
 
 ## Supplying the platform integration
@@ -75,7 +80,8 @@ Use independent, pinned Ed25519 appraiser keys. `Challenge.Attempt` commits
 to the profile, exact grant hash, audience, caller result ID and production
 binding, including the action hash, nonce, requester key, exporter hash
 and attestation binder. `Challenge.Work` adds the child PID, fresh generation,
-device UUID, live CUDA context, model, runtime and interpreter. Keep these
+device UUID, live CUDA context, model, runtime and interpreter or
+llama.cpp server digest. Keep these
 references private. Never send tokens, raw exporters or prompts to a verifier.
 
 - Have the CPU and GPU attest to `CPUNonce()` and `GPUNonce()` respectively.
@@ -99,6 +105,11 @@ references private. Never send tokens, raw exporters or prompts to a verifier.
   ownership changes. On loss of assurance synchronously fence device
   transfers and execution, cancel the lifetime and retire keys. `Close`
   must confirm drain and isolation before any reassignment.
+- For llama.cpp, supply a separate `Lease.Quarantine` to persist the
+  prohibition on reuse and drain the device on uncertain cleanup. It
+  replaces `Close` in that case. A controller crash or a failed retirement
+  call must leave the allocation isolated by default. Release requires
+  an independent platform decision. The controller has no recovery daemon.
 - Go serializes each permission and the final response with the path lock.
   The worker rechecks CUDA after each wait, immediately before tensor
   transfer and generation, and synchronizes before reporting completion.
@@ -109,7 +120,7 @@ references private. Never send tokens, raw exporters or prompts to a verifier.
 
 ## Supported boundary
 
-Use a verified local [Safetensors bundle](llm-model-bundles.md) with an
+For Transformers use a verified local [Safetensors bundle](llm-model-bundles.md) with an
 optional pinned LoRA, an approved Python interpreter and measured
 dependencies. Set `Device` to `cuda` and expose exactly one GPU with
 CUDA context ID, device UUID and allocation owner queries. The measured
@@ -119,7 +130,14 @@ appraisals. Set `AllowPublicPreload` only for public weights and adapters
 approved for this placement. Keep confidential weights, remote loading,
 multi-GPU transfers, streaming and batching out of this path.
 
-This worker has no cross-request KV reuse. Even if the application
+For llama.cpp use a local GGUF bundle, the same public preload and
+single-device restrictions, and the
+[native integration and build instructions](../integrations/llama/README.md).
+The native guard and private slot readback must both confirm cleanup
+before the final path check and response. A failure after that write
+(for example, a failed lease close) cannot recall delivered bytes.
+
+Neither worker reuses KV across requests. Even if the application
 [continues the same task](ietf-draft-alignment.md#what-can-survive-a-reconnect),
 a new connection requires fresh execution checks. The optional
 [KV-02 rule](SSOT.md#181-optional-session-bound-inference-kv-cache) gives
@@ -145,3 +163,11 @@ generation and all response bytes. Additional tests cover mismatched
 peers, stale reports, worker substitution, concurrent reuse, cancellation,
 time bounds and retained replay reservations. See the [formal mapping](../formal/MODEL_MAP.md#composite-attestation)
 for assumptions and remaining deployment checks.
+
+For llama.cpp, `TestLlamaComposite` and `TestLlamaReleaseBarrier` run the
+public entry point with the real socket, child, pipes, mTLS and signed
+synthetic appraisals. A fixture records permitted work and slot operations.
+`TestLlamaNativeBridge` uses the actual C++ guard with host observations.
+The Python suite checks the guard's events and effects independently.
+Use the [CPU controls](../integrations/llama/README.md#local-controls) to
+exercise ordinary cleanup and rejection of an unmodified server.

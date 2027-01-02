@@ -43,7 +43,7 @@ func StartCommand(cmd *exec.Cmd) error {
 		return errors.New("nil command")
 	}
 	ConfigureCommand(cmd)
-	if err := cmd.Start(); err != nil {
+	if err := startWithOutput(cmd); err != nil {
 		return fmt.Errorf("start contained computation: %w", err)
 	}
 	return nil
@@ -56,7 +56,11 @@ func WaitCommand(cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("nil command")
 	}
-	return cmd.Wait()
+	err := cmd.Wait()
+	if copies, ok := commandOutput.LoadAndDelete(cmd); ok {
+		return copies.(outputPipes).wait(cmd.WaitDelay, err)
+	}
+	return err
 }
 
 // StopCommand kills namespace init from the parent namespace. SIGKILL cannot

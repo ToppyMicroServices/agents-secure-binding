@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 )
 
+const cudaDevice = "cuda"
+
 //go:embed composite_worker.py
 var cudaWorker []byte
 
@@ -19,7 +21,7 @@ var cudaWorker []byte
 // bundle and unstarted command. Only the composite controller should feed
 // the worker. Preparation alone makes no attestation or admission decision.
 func PrepareCUDAWorker(ctx context.Context, cfg ManagedModelConfig) (*exec.Cmd, *PreparedModelBundle, error) {
-	if cfg.Device != "cuda" || cfg.Bundle.ManifestCID != "" {
+	if cfg.Device != cudaDevice || cfg.Bundle.ManifestCID != "" {
 		return nil, nil, ErrInvalidConfig
 	}
 	bundle, err := PrepareModelBundle(ctx, cfg.Bundle)

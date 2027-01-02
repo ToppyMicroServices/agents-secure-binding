@@ -26,6 +26,7 @@ const (
 	device          = "GPU-00010203-0405-0607-0809-0a0b0c0d0e0f"
 	otherDevice     = "GPU-00010203-0405-0607-0809-0a0b0c0d0eff"
 	syntheticOutput = "synthetic-output"
+	syntheticReply  = `{"Text":"synthetic-output"}` + "\n"
 )
 
 type simulation struct {
@@ -142,14 +143,20 @@ func (s *simulation) run(t *testing.T, a *Attempt, start launcher, wantErr error
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- a.execute(ctx, s.request, start) }()
+	go func() {
+		if start == nil {
+			done <- a.Execute(ctx, s.request)
+		} else {
+			done <- a.execute(ctx, s.request, start)
+		}
+	}()
 	body, readErr := io.ReadAll(s.client)
 	err := <-done
 	if !errors.Is(err, wantErr) || readErr != nil {
 		t.Fatalf("operation %v read %v", err, readErr)
 	}
 	if output {
-		if string(body) != "{\"Text\":\"synthetic-output\"}\n" {
+		if string(body) != syntheticReply {
 			t.Fatalf("unexpected result length %d", len(body))
 		}
 	} else if len(body) != 0 {
@@ -507,7 +514,7 @@ func TestCompositeConcurrentUse(t *testing.T) {
 	}
 	body, err := io.ReadAll(s.client)
 	first, second := <-results, <-results
-	if err != nil || string(body) != "{\"Text\":\"synthetic-output\"}\n" ||
+	if err != nil || string(body) != syntheticReply ||
 		!((first == nil && second == ErrDenied) || (first == ErrDenied && second == nil)) {
 		t.Fatalf("duplicate decision or wrong stream %v %v %v", first, second, err)
 	}

@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +30,9 @@ type Lease struct {
 	Lifetime context.Context
 	Acquire  func(context.Context) (Path, func(), error)
 	Close    func() error
+	// Required for llama.cpp. Replaces Close after an uncertain erase.
+	// Persist the isolation decision and drain without allowing reuse.
+	Quarantine func() error
 }
 
 // Config comes from trusted local policy. Pin must obtain independent
@@ -53,6 +57,7 @@ type attempt struct {
 	binding         identitypolicy.Binding
 	start, deadline time.Time
 	used            atomic.Bool
+	llama           bool
 }
 
 func randomID() string {
@@ -64,12 +69,16 @@ func randomID() string {
 // Begin selects the extension locally on an already accepted server-side
 // mTLS 1.3 connection. The verifier supplies all expected identities.
 func Begin(cfg Config, ch *Channel, request llmruntime.Request) (*Attempt, error) {
+	return begin(cfg, ch, request, false)
+}
+
+func begin(cfg Config, ch *Channel, request llmruntime.Request, llama bool) (*Attempt, error) {
 	p := cfg.Policy
 	v := cfg.Verifier.IdentityPolicy
 	e := v.Expected
 	if !p.valid() || cfg.Pin == nil || ch == nil || ch.state == nil || ch.state.endpoint != p.EndpointKey || cfg.Worker.Device != "cuda" ||
 		cfg.Worker.Bundle.ManifestCID != "" || !digestID.MatchString(cfg.Worker.Bundle.ManifestSHA256) ||
-		!digestID.MatchString(cfg.Worker.PythonSHA256) ||
+		(!llama && !digestID.MatchString(cfg.Worker.PythonSHA256)) ||
 		!textOK(request.Input, 128<<10) || (request.System != "" && !textOK(request.System, 64<<10)) ||
 		v.Mode != identitypolicy.ModeRequired || !v.Require.L3 || !v.Require.L4 || !v.Require.L5 || !v.Require.L6 ||
 		!name(e.Service) || !name(e.Agent) || !name(e.TaskID) || !name(e.Tenant) || !name(e.CapabilityRef) {
@@ -95,9 +104,11 @@ func Begin(cfg Config, ch *Channel, request llmruntime.Request) (*Attempt, error
 	action, err := json.Marshal(struct {
 		Profile, Revision, Operation, Service, Tenant, Agent, Task, Capability string
 		Endpoint, DeviceKey, Runtime, Python, Model, Input                     string
+		Llama                                                                  *llamaTarget `json:",omitempty"`
 	}{
 		ProfileID, p.Revision, "generate", e.Service, e.Tenant, e.Agent, e.TaskID, e.CapabilityRef,
 		p.EndpointKey, p.GPUKey, p.Runtime, cfg.Worker.PythonSHA256, cfg.Worker.Bundle.ManifestSHA256, digest(body),
+		launchTarget(cfg, llama),
 	})
 	if err != nil {
 		return nil, ErrDenied
@@ -105,7 +116,7 @@ func Begin(cfg Config, ch *Channel, request llmruntime.Request) (*Attempt, error
 	if !now.Before(ch.state.expires) || !ch.state.claimed.CompareAndSwap(false, true) {
 		return nil, ErrDenied
 	}
-	a := &attempt{cfg: cfg, conn: ch.state.conn, request: request, action: action, start: now, deadline: earliest(now.Add(timeout), ch.state.expires)}
+	a := &attempt{cfg: cfg, conn: ch.state.conn, request: request, action: action, start: now, deadline: earliest(now.Add(timeout), ch.state.expires), llama: llama}
 	a.binding, err = a.derive(randomID())
 	if err != nil {
 		return nil, ErrDenied
@@ -172,6 +183,9 @@ func (a *Attempt) execute(parent context.Context, req production.VerifyRequest, 
 	limit := earliest(s.deadline, identity.GrantExpiresAt, identity.SessionBindingExpiresAt, identity.AttestationExpiresAt)
 	ctxRun, stop := context.WithDeadline(ctx, limit)
 	defer stop()
+	if s.llama {
+		start = launchLlama
+	}
 	w, err := start(ctxRun, s.cfg.Worker)
 	if err != nil {
 		if err == ErrCleanup {
@@ -185,10 +199,14 @@ func (a *Attempt) execute(parent context.Context, req production.VerifyRequest, 
 			stop()
 		}
 		workerErr := w.stop()
-		if lease.Close != nil && lease.Close() != nil {
+		if workerErr == ErrCleanup || (workerErr != nil && result == nil) {
 			result = ErrCleanup
 		}
-		if workerErr == ErrCleanup || (workerErr != nil && result == nil) {
+		closeLease := lease.Close
+		if s.llama && result == ErrCleanup {
+			closeLease = lease.Quarantine
+		}
+		if closeLease != nil && closeLease() != nil {
 			result = ErrCleanup
 		}
 	}()
@@ -200,8 +218,11 @@ func (a *Attempt) execute(parent context.Context, req production.VerifyRequest, 
 		WorkerPID: w.pid, Device: cfg.Policy.Device, Generation: randomID(), Runtime: cfg.Policy.Runtime,
 		Model: cfg.Worker.Bundle.ManifestSHA256, Python: cfg.Worker.PythonSHA256,
 	}
+	if s.llama {
+		work.Server = cfg.Worker.ServerSHA256
+	}
 	ready, err := w.read("ready", work)
-	if err != nil || ctxRun.Err() != nil {
+	if err != nil || ctxRun.Err() != nil || (s.llama && w.ready() != nil) {
 		return ErrDenied
 	}
 	work.Context = ready.Context
@@ -217,7 +238,7 @@ func (a *Attempt) execute(parent context.Context, req production.VerifyRequest, 
 	}
 	q := Challenge{Attempt: digest(record), Work: work}
 	lease, err = cfg.Pin(ctxRun, q)
-	if err != nil || lease.Lifetime == nil || lease.Close == nil || lease.Acquire == nil {
+	if err != nil || lease.Lifetime == nil || lease.Close == nil || lease.Acquire == nil || (s.llama && lease.Quarantine == nil) {
 		return ErrDenied
 	}
 	go func() {
@@ -246,6 +267,9 @@ func (a *Attempt) execute(parent context.Context, req production.VerifyRequest, 
 	stopWorker := context.AfterFunc(ctxUse, stop)
 	defer stopWorker()
 	run := execution{a: s, worker: w, lease: lease, refresh: refresh, limit: limit, last: now, evidence: e, challenge: q}
+	if s.llama {
+		return run.inferLlama(ctxUse)
+	}
 	return run.infer(ctxUse)
 }
 
@@ -259,6 +283,7 @@ func earliest(t time.Time, others ...time.Time) time.Time {
 }
 
 type execution struct {
+	mu          sync.Mutex
 	a           *attempt
 	worker      *worker
 	lease       Lease
@@ -269,6 +294,8 @@ type execution struct {
 }
 
 func (r *execution) guard(ctx context.Context, use func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if ctx.Err() != nil || r.lease.Lifetime.Err() != nil || r.refresh(ctx) != nil {
 		return ErrDenied
 	}
@@ -318,6 +345,10 @@ func (r *execution) infer(ctx context.Context) error {
 			response.Text = result.Text
 		}
 	}
+	return r.release(ctx, response)
+}
+
+func (r *execution) release(ctx context.Context, response llmruntime.Response) error {
 	return r.guard(ctx, func() error {
 		if r.a.conn.SetWriteDeadline(r.limit) != nil {
 			return ErrDenied

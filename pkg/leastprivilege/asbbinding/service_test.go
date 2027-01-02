@@ -29,6 +29,7 @@ type fixture struct {
 	now                      time.Time
 	policies                 *Policies
 	store                    *lp.DurableStore
+	storeDir                 string
 	service                  *Service
 	record                   PolicyRecord
 	op                       Operation
@@ -57,7 +58,8 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.store, err = lp.CreateDurableStore(filepath.Join(t.TempDir(), "state"), 100)
+	f.storeDir = filepath.Join(t.TempDir(), "state")
+	f.store, err = lp.CreateDurableStore(f.storeDir, 100)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -800,6 +800,40 @@ or prove execution. The optional [single-GPU controller](composite-attestation.m
 checks signed appraisals. Deployments must supply the platform verifiers,
 protected path monitoring and device fencing. Hardware qualification remains open.
 
+#### 11.3.1 Single-request llama.cpp on NVIDIA
+
+The following requirements apply when the deployment selects the
+llama.cpp implementation of Section 11.3. They add a cleanup condition
+to CA-05 even when cross-request caching is disabled.
+
+**LC-01. Target.** Before accepting input for inference, the controller
+MUST bind the backend and its launch policy, server executable digest,
+GGUF manifest including any adapter, and device to the authorized
+operation. It MUST check the private server process, CUDA context and
+allocation generation against the live protected path under CA-03.
+Only approved public weights and adapters MAY load before appraisal.
+An ordinary server, missing integration or unverified device MUST stop
+the request before the server receives the prompt.
+
+**LC-02. Transfer and execution.** One attempt MUST own one private
+server, one GPU and one slot. The measured runtime MUST check the
+current device and context at tensor transfer and graph submission.
+The controller MUST authorize these uses under the same live lease.
+The platform MUST protect the transfers and fence the device under
+CA-06, including queued work. A launch flag or an HTTP response alone
+cannot establish GPU use. CPU fallback and automatic redispatch are
+forbidden.
+
+**LC-03. Cleanup and release.** Before returning text on the original
+channel, the controller MUST observe transfer and execution on that
+target, confirm synchronized KV cleanup on the same context, verify
+the erase receipt and zero readback in Section 25.1, and recheck
+CA-05. On cancellation or failure it MUST suppress output and continue
+cleanup. Unconfirmed cleanup MUST keep the allocation isolated.
+The controller MUST retire the server after one attempt. This condition
+does not establish destruction of all copies. A deployment selecting
+Section 18.1 MUST independently satisfy KV-01 through KV-06.
+
 ## 12. Verification model
 
 The verifier performs a single acceptance transaction. The final accepted
@@ -1225,6 +1259,12 @@ capability, an unsupported version or an uncontrolled cache MUST stop
 dispatch. An opaque provider's routing key, retention option, reported hit
 or HTTP `no-store` alone cannot establish these guarantees.
 
+For each backend version and configuration, this check MUST establish
+that the application can issue a targeted KV erase command or equivalent
+operation and verify completion under KV-05. If either capability is
+missing or unverified, the application MUST NOT send the input. See
+Section 25.1 for the llama.cpp example.
+
 **KV-02. Isolation.** The verifier MUST assign a fresh, non-transferable
 local session identifier to each accepted live channel, including each
 resumption or reconnect. It MUST derive the cache partition from that
@@ -1293,6 +1333,16 @@ outstanding generation is confirmed. A purge MUST remain pending while
 its inventory is unavailable, incomplete or unverified. Only a verified
 complete inventory can establish that no generation requires confirmation.
 Automatic cleanup MUST proceed even after the session ends.
+
+For each outstanding copy, the controller MUST select the erase
+operation and its target from trusted configuration and the recorded
+location and generation. It MUST NOT forward a caller-supplied command
+or slot number to the backend. A purge MUST NOT erase another session's
+state, even if the backend offers only a global reset.
+
+For example, if an erase command identifies only a reusable slot, the
+controller must keep the slot exclusive while that command can still
+take effect. Otherwise a late erase could clear the next owner's data.
 
 The controller MUST keep a durable pending record until all workers have
 quiesced and authenticated completion evidence matches the recorded
@@ -1483,6 +1533,9 @@ The [formal models](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
 check selected properties. The Go verifier and model launchers do not
 implement this extension or certify any provider's cache lifecycle.
 
+The managed llama.cpp launcher supports the narrower slot cleanup
+described in Section 25.1. It never reuses a KV prefix across requests.
+
 The reusable validator lives in `pkg/atls/identitypolicy`. It implements the
 expected-versus-observed comparison model and session-bound assertion validation
 described in this profile. The client transport calls it when
@@ -1574,6 +1627,62 @@ configuration or an equivalent fail-closed source. See the
 [deployment profile](production-deployment-profile.md) for the consumer
 boundary.
 
+### 25.1 Managed llama.cpp slot erasure
+
+The [managed GGUF launcher](llm-model-bundles.md#managed-llamacpp-slot-cleanup)
+starts a private llama.cpp server with `--parallel 1`, `--slots` and a
+private `--slot-save-path` to enable slot actions. It never requests
+save or restore. It disables the secondary prompt cache and context
+checkpoints with `--cache-ram 0` and `--ctx-checkpoints 0`.
+
+At startup, before sending a prompt, the launcher runs these
+[slot checks](../pkg/llmruntime/llama_slot.go) over a private Unix
+socket. Cleanup after a completed generation uses the same sequence.
+
+1. `GET /slots` must report exactly one idle slot with `id` zero.
+   Read its `n_prompt_tokens` count.
+2. Send `POST /slots/0?action=erase` with no body. Require HTTP 200
+   and a JSON receipt with exactly two fields. Check that `id_slot`
+   is zero and `n_erased` equals the previous count.
+3. Repeat `GET /slots`. Require the same idle slot with
+   `n_prompt_tokens` zero.
+
+At startup or before the current session uses the slot, the launcher
+treats the absence of both the count and `id_task` as zero. After use
+or a positive pre-erase count, the readback must explicitly report zero.
+
+`ManagedGGUF.Generate` withholds the result until cleanup succeeds.
+For [explicit control](../pkg/llmruntime/kv_session.go), a trusted local
+owner calls `BeginKVSession` after authorization. `KVSession.Generate`
+permits one generation and returns a successful result before cleanup.
+The owner calls `Purge` for manual erasure or `Close` to end the session.
+Cancellation starts cleanup. Call `Close` to wait for confirmation.
+
+An unconfirmed erase blocks reassignment. If only the readback failed,
+the owner can retry `Purge` on the same session. Ambiguous delivery of
+a generation or erase request requires retiring the server.
+
+This check confirms logical removal from one slot. It establishes
+neither physical memory erasure nor destruction of all copies under
+KV-05. The launcher sends no slot commands to Transformers or external
+endpoints. Direct-Agent v1 exposes no remote slot command.
+
+### 25.2 Protected llama.cpp inference
+
+Select `composite.BeginLlama` with an approved local GGUF bundle,
+the [guarded build](../integrations/llama/README.md) and the
+[platform integration](composite-attestation.md) for signed appraisals,
+protected transfer and device isolation. Ordinary slot cleanup alone
+cannot enable this mode.
+
+The guarded server checks CUDA transfers and graph submission. During
+`llama_memory_clear` with data clearing enabled, it requires a synchronized
+zero-fill of a nonempty CUDA buffer. The controller withholds text until
+native cleanup, the Section 25.1 slot checks and final path validation
+succeed. These observations do not verify every byte of device memory.
+Hardware qualification is still required. This path excludes streaming,
+multiple GPUs, confidential weight preload and KV reuse.
+
 ## 26. Evaluation boundary
 
 Negative test vectors, unit tests, and dependency-free live-style harnesses are
@@ -1648,7 +1757,8 @@ claim about inference state.
 A deployment claiming Section 11.3 MUST additionally demonstrate CA-01
 through CA-06 with independent observations of the protected channel
 peer, actual execution target and output destination, including changes
-between appraisal and use. Core v1 conformance alone makes no GPU claim.
+between appraisal and use. For llama.cpp, demonstrate LC-01 through
+LC-03 as well. Core v1 conformance alone makes no GPU claim.
 
 ## Appendix A. Identity Grant JWT claim map
 

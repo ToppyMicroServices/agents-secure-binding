@@ -23,6 +23,7 @@ const (
 	checkSource   = "checking if algorithm should be downloaded automatically"
 	waitForUpload = "algorithm automatic download not triggered, waiting for direct upload"
 	runnerKind    = "runner"
+	agentKind     = "agent"
 	instance      = "vm-fixture"
 	runID         = "calculation-fixture"
 	nextID        = "calculation-next"
@@ -39,7 +40,7 @@ const (
 )
 
 type transcript struct {
-	reuse                      bool
+	jobs                       int
 	start, end                 time.Time
 	records                    []*cvms.ClientStreamMessage
 	agentOut, agentErr         []byte
@@ -50,32 +51,48 @@ type transcript struct {
 // Level and Text hold type and status for a lifecycle event.
 type entry struct{ Kind, ID, Level, Text string }
 
-func expected(reuse bool) []entry {
+const (
+	waveJobs      = 16
+	enduranceJobs = 448
+)
+
+func jobID(index int) string {
+	switch index {
+	case 0:
+		return runID
+	case 1:
+		return nextID
+	default:
+		return fmt.Sprintf("calculation-%d", index+1)
+	}
+}
+
+func expected(jobs int) []entry {
 	want := []entry{
 		{runnerKind, "", "INFO", runnerStart},
 		{runnerKind, "", "ERROR", notice},
 		{runnerKind, "", "INFO", shutdown},
-		{"agent", "", "INFO", "Detected confidential computing platform: 5"},
-		{"agent", "", "WARN", "failed to create Skopeo client"},
-		{"agent", "", "WARN", "No Confidential Computing platform detected (NoCC). Certificate provider remains nil; aTLS will not be available for computations."},
+		{agentKind, "", "INFO", "Detected confidential computing platform: 5"},
+		{agentKind, "", "WARN", "failed to create Skopeo client"},
+		{agentKind, "", "WARN", "No Confidential Computing platform detected (NoCC). Certificate provider remains nil; aTLS will not be available for computations."},
 	}
 	want = append(want, jobRecords(runID)...)
 	last := runID
-	if reuse {
+	for i := 1; i < jobs; i++ {
 		want = append(want,
-			entry{"agent", runID, "ERROR", "context canceled"},
-			entry{"agent", runID, "INFO", stopPrefix + "<elapsed>" + elapsedSuffix},
-			entry{"agent", "", "INFO", "ingress-proxy stopped"},
-			entry{"agent", "", "DEBUG", methodState},
-			entry{"agent-event", runID, "Stopped", "Stopped"},
-			entry{"stop", runID, "", ""},
-			entry{"state", runID, "", "ReceivingManifest"},
+			entry{agentKind, last, "ERROR", "context canceled"},
+			entry{agentKind, last, "INFO", stopPrefix + "<elapsed>" + elapsedSuffix},
+			entry{agentKind, "", "INFO", "ingress-proxy stopped"},
+			entry{agentKind, "", "DEBUG", methodState},
+			entry{"agent-event", last, "Stopped", "Stopped"},
+			entry{"stop", last, "", ""},
+			entry{"state", last, "", "ReceivingManifest"},
 			entry{runnerKind, "", "ERROR", notice},
 		)
-		want = append(want, jobRecords(nextID)...)
-		last = nextID
+		last = jobID(i)
+		want = append(want, jobRecords(last)...)
 	}
-	return append(want, entry{"agent", last, "INFO", shutdown})
+	return append(want, entry{agentKind, last, "INFO", shutdown})
 }
 
 func initialization(id string) string {
@@ -84,23 +101,23 @@ func initialization(id string) string {
 
 func jobRecords(id string) []entry {
 	return []entry{
-		{"agent", "", "DEBUG", "Received RunReq chunk"},
-		{"agent", "", "DEBUG", "Received RunReq chunk"},
-		{"agent", "", "INFO", "Received complete computation run request"},
-		{"agent", "", "INFO", "Starting computation execution"},
-		{"agent", "", "DEBUG", methodState},
-		{"agent", "", "INFO", "received computation manifest"},
-		{"agent", "", "INFO", "algorithm remote source NOT configured - will wait for direct upload"},
-		{"agent", "", "INFO", "KBS is NOT ENABLED"},
-		{"agent", id, "INFO", initialization(id) + "<elapsed>" + elapsedSuffix},
-		{"agent", id, "INFO", checkSource},
-		{"agent", id, "INFO", waitForUpload},
-		{"agent", id, "INFO", "agent service gRPC server listening at /run/agents-secure-binding/agent.sock without TLS"},
-		{"agent", id, "INFO", "ingress-proxy listening at 0.0.0.0:7002 with mTLS for synthetic (" + id + ")"},
-		{"agent", id, "INFO", algoPrefix + "<elapsed>" + elapsedSuffix},
-		{"agent", id, "DEBUG", methodState},
-		{"agent", id, "DEBUG", methodState},
-		{"agent", id, "INFO", methodResult},
+		{agentKind, "", "DEBUG", "Received RunReq chunk"},
+		{agentKind, "", "DEBUG", "Received RunReq chunk"},
+		{agentKind, "", "INFO", "Received complete computation run request"},
+		{agentKind, "", "INFO", "Starting computation execution"},
+		{agentKind, "", "DEBUG", methodState},
+		{agentKind, "", "INFO", "received computation manifest"},
+		{agentKind, "", "INFO", "algorithm remote source NOT configured - will wait for direct upload"},
+		{agentKind, "", "INFO", "KBS is NOT ENABLED"},
+		{agentKind, id, "INFO", initialization(id) + "<elapsed>" + elapsedSuffix},
+		{agentKind, id, "INFO", checkSource},
+		{agentKind, id, "INFO", waitForUpload},
+		{agentKind, id, "INFO", "agent service gRPC server listening at /run/agents-secure-binding/agent.sock without TLS"},
+		{agentKind, id, "INFO", "ingress-proxy listening at 0.0.0.0:7002 with mTLS for synthetic (" + id + ")"},
+		{agentKind, id, "INFO", algoPrefix + "<elapsed>" + elapsedSuffix},
+		{agentKind, id, "DEBUG", methodState},
+		{agentKind, id, "DEBUG", methodState},
+		{agentKind, id, "INFO", methodResult},
 		{"agent-event", id, "ReceivingAlgorithm", "InProgress"},
 		{"agent-event", id, "Running", "Starting"},
 		{"agent-event", id, "Running", "InProgress"},
@@ -203,7 +220,7 @@ func (s transcript) check() ([]byte, error) {
 			full.Message = &cvms.ClientStreamMessage_AgentLog{AgentLog: &cvms.AgentLog{
 				Level: l.Level, Message: l.Message, ComputationId: l.ComputationId, Timestamp: timestamppb.New(l.Timestamp.AsTime()),
 			}}
-			e = entry{"agent", l.ComputationId, l.Level, l.Message}
+			e = entry{agentKind, l.ComputationId, l.Level, l.Message}
 			local := &agent
 			if l.Message == runnerStart || l.Message == notice || (l.Message == shutdown && l.ComputationId == "") {
 				e.Kind = runnerKind
@@ -212,7 +229,7 @@ func (s transcript) check() ([]byte, error) {
 			if err := local.add(l); err != nil {
 				return nil, err
 			}
-			for _, prefix := range []string{initialization(runID), initialization(nextID), algoPrefix, stopPrefix} {
+			for _, prefix := range []string{initialization(l.ComputationId), algoPrefix, stopPrefix} {
 				if strings.HasPrefix(l.Message, prefix) {
 					slot := strings.TrimSuffix(strings.TrimPrefix(l.Message, prefix), elapsedSuffix)
 					d, err := time.ParseDuration(slot)
@@ -236,9 +253,9 @@ func (s transcript) check() ([]byte, error) {
 			e = entry{"run", v.RunRes.GetComputationId(), "", ""}
 		case *cvms.ClientStreamMessage_StopComputationRes:
 			full.Message = &cvms.ClientStreamMessage_StopComputationRes{
-				StopComputationRes: &cvms.StopComputationResponse{ComputationId: runID},
+				StopComputationRes: &cvms.StopComputationResponse{ComputationId: v.StopComputationRes.GetComputationId()},
 			}
-			e = entry{"stop", runID, "", ""}
+			e = entry{"stop", v.StopComputationRes.GetComputationId(), "", ""}
 		case *cvms.ClientStreamMessage_AgentStateRes:
 			full.Message = &cvms.ClientStreamMessage_AgentStateRes{AgentStateRes: &cvms.AgentStateRes{Id: v.AgentStateRes.GetId(), State: v.AgentStateRes.GetState()}}
 			e = entry{"state", v.AgentStateRes.GetId(), "", v.AgentStateRes.GetState()}
@@ -250,7 +267,7 @@ func (s transcript) check() ([]byte, error) {
 		}
 		got = append(got, e)
 	}
-	want := expected(s.reuse)
+	want := expected(s.jobs)
 	if len(got) != len(want) {
 		return nil, errors.New("record count")
 	}
@@ -290,7 +307,7 @@ func (s transcript) check() ([]byte, error) {
 	// into an ordinary log fingerprint.
 	var logs []entry
 	for _, record := range got {
-		if record.Kind == runnerKind || record.Kind == "agent" {
+		if record.Kind == runnerKind || record.Kind == agentKind {
 			logs = append(logs, record)
 		}
 	}

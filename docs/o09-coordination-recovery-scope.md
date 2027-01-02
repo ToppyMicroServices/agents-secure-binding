@@ -85,5 +85,6 @@ Require delivery of a fixed normal diagnostic on both sides. Compare full envelo
 and counts, and reject missing, duplicate, added, derived or outcome-dependent
 fields or events. Assess joinability separately. No deployment, downstream reader,
 timing, forwarding, metrics or trace claim follows from the controls here.
-Automated transcript checking for #130 and a separate successful-sync versus
-lost-ACK control remain pending.
+The [integrated counter checks](o09-acceptance.md) now include the
+eight-process transcript and successful-sync versus lost-ACK controls
+for #130. They do not register a product reconciler here.
