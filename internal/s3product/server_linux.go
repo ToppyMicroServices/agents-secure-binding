@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -49,14 +50,18 @@ func Serve(ctx context.Context, path string) error {
 	if ctx == nil {
 		return ErrConfiguration
 	}
-	// A maintenance signal stops admission, not already authorized work. Each
-	// execution still has the earlier ASB/capability/adapter deadline.
-	runtimeContext, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
 	loaded, err := loadConfig(path)
 	if err != nil {
 		return err
 	}
+	return serveConfigured(ctx, loaded, loaded.executor.Execute, os.Stderr)
+}
+
+func serveConfigured(ctx context.Context, loaded loadedConfig, execute asbbinding.Executor, stderr io.Writer) error {
+	// A maintenance signal stops admission, not already authorized work. Each
+	// execution still has the earlier ASB/capability/adapter deadline.
+	runtimeContext, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
 	c := loaded.config
 	store, err := lp.OpenSQLiteStore(ctx, c.StoreDirectory)
 	if err != nil {
@@ -81,9 +86,9 @@ func Serve(ctx context.Context, path string) error {
 			return ErrConfiguration
 		}
 	}
-	diagnostics := newDiagnostics(os.Stderr)
+	diagnostics := newDiagnostics(stderr)
 	defer diagnostics.Close()
-	service, err := asbbinding.NewService(asbbinding.Config{Policies: policies, Store: &observedStore{SQLiteStore: store, diagnostics: diagnostics}, Issuer: c.Issuer, Audience: c.Audience, GrantKeys: c.GrantKeys, ActorKeys: c.ActorKeys, SigningKey: loaded.signer, MaxEvaluations: 1 << lp.MaxGrants, Executors: map[string]asbbinding.Executor{awsiam.Operation: diagnostics.executor(loaded.executor.Execute)}})
+	service, err := asbbinding.NewService(asbbinding.Config{Policies: policies, Store: &observedStore{SQLiteStore: store, diagnostics: diagnostics}, Issuer: c.Issuer, Audience: c.Audience, GrantKeys: c.GrantKeys, ActorKeys: c.ActorKeys, SigningKey: loaded.signer, MaxEvaluations: 1 << lp.MaxGrants, Executors: map[string]asbbinding.Executor{awsiam.Operation: diagnostics.executor(execute)}})
 	if err != nil {
 		return ErrConfiguration
 	}
@@ -114,7 +119,7 @@ func Serve(ctx context.Context, path string) error {
 		return errors.New("S3 server stopped unexpectedly")
 	case <-ctx.Done():
 		gate.stopAdmission()
-		diagnostics.emit("shutdown", "draining", "")
+		diagnostics.emit("shutdown", "draining")
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
 		if err = server.Shutdown(cleanup); err != nil {

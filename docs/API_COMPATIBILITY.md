@@ -35,6 +35,9 @@ discovery client and do not create a zero-loss replication guarantee.
 The following remain experimental or outside the supported product API:
 
 - draft-06-inspired v2 entrypoints and types;
+- [draft-10 verification](../drafts/GO_CONFORMANCE.md), including
+  `production.Draft10Profile`, the replay and status adapters, the operation
+  context encoder, and the routed and delegation verifiers;
 - `pkg/agtp`, gateway-route, cache, and diversion-policy adapters;
 - Human Coordination packages and profiles, including `pkg/taskcoord`,
   `pkg/actionlifecycle`, `pkg/humanrelay`, and their binding packages;
@@ -95,6 +98,12 @@ roles separate. Key rotation is compatible when old and new key IDs overlap in
 the locally accepted trust snapshot for the intended migration window.
 Disabling a key ID or revoking a token ID intentionally causes requests that
 depend on it to fail.
+
+Both Direct-Agent v1 compositions read each authority's `TrustSource` again
+after a successful replay commit. Implementations must support repeated reads
+within one request. A failed refresh withholds the identity and leaves the
+mark consumed. See [trust and revocation](production-deployment-profile.md#trust-and-revocation)
+for the limits of propagation.
 
 Both production compositions require a positive verifier-local
 `AuthorityPolicy.MaxTokenLifetime` for each Manager and Agent role. Production

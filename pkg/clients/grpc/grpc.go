@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/errors"
+	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/grpcstats"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/netguard"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/atls"
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/pkg/clients"
@@ -70,7 +71,7 @@ func (c *client) Connection() *grpc.ClientConn {
 
 func connect(cfg clients.ClientConfiguration) (*grpc.ClientConn, tls.Security, error) {
 	opts := []grpc.DialOption{
-		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+		grpc.WithStatsHandler(grpcstats.ProtectResult(otelgrpc.NewClientHandler())),
 	}
 	security := tls.WithoutTLS
 

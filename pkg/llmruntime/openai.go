@@ -22,6 +22,7 @@ import (
 
 const (
 	httpScheme       = "http"
+	jsonMediaType    = "application/json"
 	maxHTTPBodyBytes = 256 * 1024
 	maxModelBytes    = 512
 	maxSystemBytes   = 64 * 1024
@@ -271,8 +272,8 @@ func (g *openAICompatible) Generate(ctx context.Context, request Request) (Respo
 	if err != nil {
 		return Response{}, fmt.Errorf("%w: create HTTP request", ErrProvider)
 	}
-	httpRequest.Header.Set("Accept", "application/json")
-	httpRequest.Header.Set("Content-Type", "application/json")
+	httpRequest.Header.Set("Accept", jsonMediaType)
+	httpRequest.Header.Set("Content-Type", jsonMediaType)
 	if g.apiKey != "" {
 		httpRequest.Header.Set("Authorization", "Bearer "+g.apiKey)
 	}
@@ -296,7 +297,7 @@ func (g *openAICompatible) Generate(ctx context.Context, request Request) (Respo
 		return Response{}, fmt.Errorf("%w: HTTP status %d", ErrProvider, httpResponse.StatusCode)
 	}
 	mediaType, _, err := mime.ParseMediaType(httpResponse.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
+	if err != nil || mediaType != jsonMediaType {
 		return Response{}, fmt.Errorf("%w: content type", ErrInvalidResponse)
 	}
 	decoded, err := decodeChatCompletion(raw)

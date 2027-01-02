@@ -137,7 +137,7 @@ func (e *Executor) Execute(ctx context.Context, id string, request lp.Request, s
 	if err != nil {
 		return lp.EffectResult{}, err
 	}
-	creds, err := e.assume(ctx, id, policy)
+	creds, err := e.assume(ctx, policy)
 	if err != nil {
 		return lp.EffectResult{}, err
 	}

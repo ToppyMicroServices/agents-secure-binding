@@ -46,7 +46,7 @@ profile requirements.
 | Integrate the supported Direct-Agent verifier in a Go service | Use the [v1.1.1 release](https://github.com/ToppyMicroServices/agents-secure-binding/releases/tag/v1.1.1) and its [supported APIs](docs/API_COMPATIBILITY.md). |
 | Try the local approval app | `asb-human` is an experimental preview introduced in v2.0.0-rc.3. [Download and verify a release or CI build for your computer](docs/asb-human-binary-quickstart.md#get-an-executable), or build the current source below. |
 
-To build from source, install [Go 1.26.11](https://go.dev/doc/install).
+To build from source, install [Go 1.26.12](https://go.dev/doc/install).
 If you already have this source checkout, open a terminal in its root. To get
 the default branch in a new directory, run:
 
@@ -164,7 +164,7 @@ ASB root module  github.com/ToppyMicroServices/agents-secure-binding/v2
   └─ no dependency on Cocos, SNP, or TDX nested modules
 
 integrations/cocos  (independent go.mod, tag, tests, and release gate)
-  ├─ ASB v2.0.0-rc.2
+  ├─ ASB v2.0.0-rc.2.0.20261029143530-abe9e145c0d2
   ├─ SNP v0.1.1
   └─ TDX v0.1.2
 ```
@@ -281,8 +281,15 @@ The core implementation is centered on:
 The repository SSOT uses D0–D6 for the stable v1 acceptance dimensions. The
 experimental draft-06-inspired A2A v2 profile separates target selection and
 effective authorization as D6 and D7. Tracking a draft does not by itself make
-the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md) and the
-[experimental v2 profile](docs/draft06-a2a-profile.md).
+the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md), the
+[v1 compatibility vectors](interop/direct-v1/README.md), the
+[experimental v2 profile](docs/draft06-a2a-profile.md) and the
+[comparison with published SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
+
+For inference, [compare public SBAIP-09, the local -10 proposal and ASB](docs/ietf-draft-alignment.md#inference-and-session-continuity).
+ASB adds optional checks for the GPU that actually runs a request and for
+the retained KV state a request may use. Continuing an application session
+does not carry either permission to a new connection.
 
 ## Agent-to-Human participation
 
@@ -405,7 +412,7 @@ read the [debug-simple evidence boundary](examples/human-coordination-e2e/README
 | A2A lab | `examples/a2a-multiprocess` | Runnable security scenarios and report schema |
 | Human Coordination lab | `examples/human-coordination-e2e` | Deterministic in-process Mac/CI scenario with self-limiting evidence |
 | Interoperability evidence | `interop/draft06-v2` | Independent Python verification of fixed v2 fixtures |
-| Formal evidence | `formal` | ProVerif/TLA+ models and implementation mapping |
+| Formal evidence | [`formal`](formal/README.md) | Quint, Tamarin, ProVerif and TLA+ models and implementation mapping |
 
 ## Verification
 
@@ -437,6 +444,8 @@ may need a less restricted environment.
 | How do I deploy the Linux S3 read profile? | [OIDC, storage, backup and AWS qualification](docs/least-privilege-s3-product.md) (preview until deployment qualification) |
 | What behavior is authoritative in this repository? | [SSOT](docs/SSOT.md) |
 | What attacks and trust boundaries are in scope? | [Threat model](docs/threat-model.md) |
+| How can a serving TEE bind v1 inference to a specific GPU? | [Composite attestation controller and hardware requirements](docs/composite-attestation.md) |
+| How do I require protected llama.cpp transfers and KV cleanup before releasing a response? | [Single-GPU GGUF integration and local controls](integrations/llama/README.md) |
 | Which v1 APIs and deployment choices are supported? | [API compatibility](docs/API_COMPATIBILITY.md) · [Production profile](docs/production-deployment-profile.md) |
 | How are hardware providers kept outside ASB Core? | [Attestation module boundary](docs/attestation-module-boundary.md) |
 | How does the A2A security lab work? | [Test-kit candidate](docs/a2a-security-testkit-v1.md) · [Multiprocess guide](examples/a2a-multiprocess/README.md) |

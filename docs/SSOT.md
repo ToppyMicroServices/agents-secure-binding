@@ -1,6 +1,6 @@
 # Session-Bound Agent Identity Profile
 
-Draft v0.5-review2
+Draft v0.5-review6
 
 Copyright (c) 2026 ToppyMicroServices OÜ
 
@@ -36,6 +36,16 @@ protocol.
 Within this repository, this Markdown file is the normative source for the
 profile. Rendered specifications, notes, reports, and tests are derived from it
 unless they explicitly say otherwise.
+
+Direct-Agent v1 has two distinct D2 constructions in this document. Section 11
+defines the reference encoding and Section 11.2 specifies the deployed
+`pkg/production` encoding. A deployment MUST select one locally before
+verification. The same token version does not imply identical exporter inputs
+or replay namespaces. Section 16 gives the matching replay rules. The
+[draft comparison](ietf-draft-alignment.md) distinguishes public SBAIP-09,
+the local SBAIP-10 proposal and ASB's experimental V2 profiles. Sections
+11.3 and 18.1 are optional ASB extensions. ASB specifies the live GPU
+path checks and KV isolation rules for deployments that select them.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
@@ -433,8 +443,9 @@ accepted session, the field is absent unless deployment policy requires it.
 
 ## 11. D2 Binding Construction
 
-This section fixes the byte-level D2 binding construction for the direct-Agent
-profile. A verifier MUST NOT replace these inputs with peer-selected labels,
+This section fixes the reference D2 binding construction for Direct-Agent v1.
+For the supported production construction see Section 11.2.
+A verifier MUST NOT replace these inputs with peer-selected labels,
 inferred context, display names, or reserialized semantic metadata.
 
 > Related references: RFC 8446 for TLS 1.3 exporter behavior, RFC 9261 for
@@ -462,7 +473,7 @@ Inputs:
   method, path, tenant, or resource values that affect local policy.
 
 The accepted `context` bytes are canonical application context bytes. For the
-current direct-Agent JWT/JWS and CWT/COSE profile they are constructed by the
+reference JWT/JWS and CWT/COSE construction they are constructed by the
 verifier, or by verifier-trusted local application state, before acceptance:
 
 ```text
@@ -575,9 +586,11 @@ peer-selected exporter label. Unsupported labels fail closed. The exact label
 construction; new incompatible profiles SHOULD use a profile-namespaced exporter
 label and a new profile version rather than silently changing this one.
 
-The verifier MUST compare `tls_exporter_sha256` with the accepted TLS exporter
-value and MUST compare `request_context_sha256` with the exact accepted context
-bytes. It MUST NOT infer either value from peer-provided metadata.
+The verifier MUST compare `tls_exporter_sha256` and `request_context_sha256`
+to locally computed hashes of the EKM and the selected request bytes,
+respectively. The reference construction hashes the full context. Section
+11.2 hashes the canonical action. The verifier MUST NOT infer either value
+from peer-provided metadata.
 
 RFC 9266 `tls-exporter` channel binding identifies the TLS connection. That is
 not enough when multiple authentication instances, tasks, Agents, capabilities,
@@ -590,8 +603,7 @@ Reuse rules:
 - a Session Binding Statement MUST NOT be replayed across different
   `context` values, tasks, delegations, capabilities, or relying-service
   audiences;
-- replay cache entries are keyed over the verified grant hash, audience,
-  TLS exporter hash, request-context hash, and nonce;
+- the replay reservation MUST use the selected key in Section 16;
 - HTTP/2 multiplexing and connection pooling MUST use distinct accepted
   `context` values and one-shot nonces for distinct authentication instances;
 - TLS resumption creates a new accepted TLS connection and MUST NOT reuse a
@@ -627,6 +639,10 @@ is present, `attestation_binder_sha256`.
 
 ### 11.1 Attestation freshness minimum
 
+This section applies when attestation is required or used for acceptance.
+The explicitly configured software-only composition in Section 11.2 makes
+no attestation claim.
+
 This profile uses the RATS roles as follows: the Attester is the platform or
 Agent endpoint that produces evidence; the Verifier appraises evidence or
 attestation results against the accepted channel binding; the Relying Party
@@ -658,13 +674,165 @@ Minimum requirements:
 - stale, unknown, or expired attestation collateral and TCB appraisal data fail
   closed.
 
-Replay state SHOULD include the evidence nonce, attestation-result identifier,
-or verifier challenge when the format exposes one, in addition to the verified
-grant hash, audience, request-context hash, and Session Binding Statement nonce.
+Replay state SHOULD track the evidence nonce, attestation-result identifier,
+or verifier challenge when the format exposes one. A renewed result MUST NOT
+reopen the primary replay reservation in Section 16.
 
 The implementation API passes the computed `EvidenceBinding` to both evidence
 and attestation-result verifiers. A verifier that accepts results without
 checking this binding is outside the production profile.
+
+### 11.2 Supported Direct-Agent v1 production binding
+
+The [production profile](production-deployment-profile.md) fixes the local
+protocol identifier to `asb.direct-agent.production.v1`. It uses the existing
+v1 grant and proof types. The verifier MUST select the exact canonical action
+bytes and issue the nonce. The application defines the action serialization.
+The two NULs below are single zero bytes, with no trailing delimiter.
+
+```text
+context = "asb.direct-agent.production.v1" || NUL || nonce || NUL ||
+          canonical_action
+EKM = TLS-Exporter(tls_connection, "Attestation", context, 32)
+request_context_sha256 = SHA-256(canonical_action)
+```
+
+The endpoint-key hash, exporter hash and, when selected, attestation binder
+use the formulas in Section 11 with this EKM. The signed proof binds the
+grant hash, audience and nonce separately. The verifier MUST compare them to
+its verified grant and local expectations. The attested composition requires
+the binder. Software-only requires its absence in both expected and signed
+values. A verifier MUST NOT try another construction after a mismatch.
+
+The [v1 vectors](../interop/direct-v1/README.md) cover both encodings. The
+historical `hwtls-l2-context-v1` fixture exercises legacy hash comparisons
+only. It is not a reference encoding or a selectable fallback.
+
+### 11.3 Optional Composite Attestation Profile
+
+**CA-01. Selection.** A Direct-Agent deployment MAY require
+`asb.composite-attestation.v1` by local policy before authentication. It
+is off by default. It adds an inference gate to required-mode, attested
+v1. Both v1 constructions, token and evidence formats, exporter inputs,
+replay domains and retention remain unchanged. The peer MUST NOT select
+or weaken this policy. If selected, missing support or an inconclusive
+check MUST block protected use. The controller MUST NOT fall back to
+software-only acceptance, CPU-only inference or another provider.
+
+**CA-02. One authentication attempt.** The verifier MUST bind both
+appraisals and the execution path to one immutable request record. It
+MUST include the selected construction, live TLS endpoint and channel,
+Section 11 binding and request digests, fresh verifier challenge, exact
+grant digest, audience, Agent, tenant, task, authorized action and
+effective policy revision. Use the accepted Section 11 or 11.2 inputs,
+including the attestation binder. Construct the expected record locally.
+Each attester MUST authenticate a fresh challenge that verifiably refers
+to that record under Section 11.1. The verifier MUST distinguish the CPU
+and GPU roles and use unambiguous, domain-separated references. The raw
+exporter secret MUST NOT be forwarded. A restart, resumption, reconnect
+or retry requires a new attempt.
+
+**CA-03. Platform and path.** The verifier MUST independently validate
+both evidence chains or their trusted signed appraisals, including origin,
+freshness, endorsements, revocation, collateral, TCB and measurement
+policy. It MUST establish all of the following.
+
+- The approved CPU TEE protects the mTLS endpoint, private key operations
+  and measured execution controller. The controller MUST derive the binding
+  from its own live connection. Quoting caller-supplied bytes is insufficient.
+  The trusted guest includes the OS, driver, scheduler, loader and inference
+  runtime with access to the workload.
+- Each participating NVIDIA GPU is in production confidential computing
+  mode (CC-On) with debug and development modes excluded. The controller
+  MUST authenticate the device on the active protected CPU-to-GPU channel
+  and match that peer to the appraised device using authenticated key or
+  device identity. It MUST provide authenticated evidence of this association
+  to the verifier. Two valid reports containing the same nonce do not
+  establish the association. For example, a trusted driver might bind
+  the attested device key to the peer it authenticated using SPDM.
+- The observed target MUST satisfy independent local policy. The controller
+  MUST bind the exact devices, protected channels and their generations,
+  serving backend, live execution contexts, runtime and effective model
+  state (including adapters and configuration) to the request. The verifier
+  MUST check every participating device and transfer path, including any
+  inter-GPU fabric, for confidentiality, integrity and replay protection.
+  A device ordinal, reported UUID, model filename or ready flag alone
+  is insufficient.
+
+**CA-04. Decision.** The verifier MUST authenticate the complete association
+of request, CPU and GPU appraisals and observed target. A signed result MAY
+refer to a unique immutable authenticated record, which the relying party
+MUST resolve and check in full. A v1 binder, policy name or measurement
+alone cannot convey the association. After Section 12 succeeds, including
+confirmed replay reservation and applicable refresh, the controller MUST
+recheck the live association and issue at most one local execution permit
+for that attempt. A failure or cancellation MUST NOT release or shorten
+the replay reservation.
+
+**CA-05. Use.** Before releasing protected inference inputs or keys, at
+actual submission and before releasing each output, the controller MUST
+check the current request and independently observe the live path and
+execution context. Each check and use MUST serialize with invalidation
+and match the permitted target exactly. The controller MUST consume the
+permit once, pin the target throughout the operation (including queued
+and batched work) and return only authenticated output of that invocation
+to its authorized requester on the original channel. A scheduler decision
+alone is insufficient. When Section 18.1 is also selected, the controller
+MUST bind cache use to this same target and enforce both gates.
+
+**CA-06. Lifetime.** Use MUST stop at or before the earliest expiry of
+the assertion, either appraisal, collateral, channel, target allocation
+or local policy. Uncertain time, loss of path assurance, session end,
+observed revocation, reset, reassignment, restart or change of any bound
+state MUST fence affected work immediately. The controller MUST prevent
+further transfers and late output, cancel or drain in-flight work and
+retire affected permissions and key access before reuse. It MUST NOT
+reopen a fenced generation, even if the same device and model return.
+Recovery requires fresh validation and a new generation. Keep device
+identifiers, evidence and channel bindings out of routine diagnostics
+and routing hints (Sections 19 and 23).
+
+This contract assumes honest measured guest enforcement, authentic device
+and channel observations and an effective fence at each use. It makes no
+claim of physical proximity, correct computation or protection from a
+compromised controller. GPU attestation alone does not measure a model
+or prove execution. The optional [single-GPU controller](composite-attestation.md)
+checks signed appraisals. Deployments must supply the platform verifiers,
+protected path monitoring and device fencing. Hardware qualification remains open.
+
+#### 11.3.1 Single-request llama.cpp on NVIDIA
+
+The following requirements apply when the deployment selects the
+llama.cpp implementation of Section 11.3. They add a cleanup condition
+to CA-05 even when cross-request caching is disabled.
+
+**LC-01. Target.** Before accepting input for inference, the controller
+MUST bind the backend and its launch policy, server executable digest,
+GGUF manifest including any adapter, and device to the authorized
+operation. It MUST check the private server process, CUDA context and
+allocation generation against the live protected path under CA-03.
+Only approved public weights and adapters MAY load before appraisal.
+An ordinary server, missing integration or unverified device MUST stop
+the request before the server receives the prompt.
+
+**LC-02. Transfer and execution.** One attempt MUST own one private
+server, one GPU and one slot. The measured runtime MUST check the
+current device and context at tensor transfer and graph submission.
+The controller MUST authorize these uses under the same live lease.
+The platform MUST protect the transfers and fence the device under
+CA-06, including queued work. A launch flag or an HTTP response alone
+cannot establish GPU use. CPU fallback and automatic redispatch are
+forbidden.
+
+**LC-03. Cleanup and release.** Before returning text on the original
+channel, the controller MUST observe transfer and execution on that
+target, confirm synchronized KV cleanup on the same context, verify
+the erase receipt and zero readback in Section 25.1, and recheck
+CA-05. On cancellation or failure it MUST suppress output and continue
+cleanup. Unconfirmed cleanup MUST keep the allocation isolated.
+The controller MUST retire the server after one attempt. This condition
+does not establish destruction of all copies. A deployment selecting
+Section 18.1 MUST independently satisfy KV-01 through KV-06.
 
 ## 12. Verification model
 
@@ -697,6 +865,9 @@ assertion is built only from verified material.
 13. Atomically commit the replay key before returning a successful acceptance
     decision. If the replay insert fails because the key already exists, or if
     the replay store is unavailable in required mode, reject the attempt.
+14. In the production composition, recheck the role-specific trust sources,
+    applicable appraisal and freshness after confirmation. Return an identity
+    only if those checks still succeed. Apply Section 17 on failure.
 
 `identitypolicy.ValidateAssertion` remains a comparator and binding freshness
 checker. It does not parse wire tokens, verify signatures, select keys, rotate
@@ -878,7 +1049,8 @@ as descriptive metadata. It MUST NOT be decision-authoritative profile data.
 
 ## 16. Production profile
 
-Production identity policy has two modes: disabled or required.
+The transport supports disabled and required identity policy modes.
+Both supported `pkg/production` verifiers require enabled identity policy.
 
 In disabled mode, the transport does not enforce D3 through D6 identity policy.
 D0 through D2 lower-layer checks still apply according to the configured TLS and
@@ -938,7 +1110,30 @@ Replay mode is explicit:
 | --- | --- |
 | `disabled` | Only when this identity profile is disabled or when a low-level helper is composing validation without making an acceptance decision. It is not valid for required-mode identity acceptance. |
 | `local` | Single-process or test deployments where one in-process replay cache covers all accepted bindings. |
-| `distributed_required` | Multi-process or multi-node production deployments. The store uses atomic insert-with-expiry semantics over `grant_hash`, `aud`, `tls_exporter_sha256`, `request_context_sha256`, and `nonce`. Store unavailability fails closed. |
+| `distributed_required` | Multi-process or multi-node deployments use a shared atomic insert with expiry under the selected key below. Store unavailability fails closed. |
+
+The verifier MUST use the replay domain for its selected entry point. The v1
+keys below join the listed **text** values in order with a single NUL between
+values. The grant digest here includes the `sha256:` prefix. These are logical
+keys before any storage adapter hashing.
+
+- Reference v1 (`MarkSessionBindingUsed`) uses `grant_hash`, `aud`,
+  `tls_exporter_sha256`, `request_context_sha256` and `nonce`. It supplies the
+  signed binding expiry to the cache.
+- Production v1 uses domain, `grant_hash`, `aud`, `request_context_sha256`
+  and `nonce`. The domain is `asb.production.v1` for attested verification
+  or `asb.production.software-only.v1` for software-only. The exporter is
+  still verified in the proof. The retention deadline is the earlier of
+  grant expiry plus Manager skew and proof expiry plus Agent skew. Renewing
+  an attestation cannot shorten this interval. The Redis adapter rounds a
+  positive remaining TTL up to whole milliseconds.
+
+These v1 keys enforce one use of the selected tuple. They do not promise
+nonce-only uniqueness across distinct tuples. The experimental V2 profile
+reserves an audience and verifier nonce in its own length-framed namespace.
+Its prepared assertion retains that reservation through the later of proof
+and challenge expiry. The assertion lifetime and the replay retention
+deadline serve different purposes.
 
 The low-level `identitypolicy.MarkSessionBindingUsed` helper accepts a nil
 cache so callers can validate first and mark replay state only after local
@@ -963,8 +1158,8 @@ Deployments using this profile define:
 - maximum grant and session-binding lifetimes;
 - clock-skew tolerance;
 - replay-cache key shape;
-- replay-cache retention at least as long as the accepted session-binding
-  lifetime.
+- replay-cache retention throughout the acceptance window of the selected
+  tuple, including any applicable clock skew (Section 16).
 
 Revocation has three separate targets:
 
@@ -1004,9 +1199,21 @@ or registry caches MUST NOT be keyed only by `kid`.
 Replay state is committed only after signature validation, session-binding
 comparison, freshness checks, and local policy comparison succeed, but before a
 successful acceptance decision is returned. The commit operation MUST be atomic
-with respect to the replay key. Failed attempts may be logged or rate-limited,
-but they do not consume a one-shot nonce unless deployment policy deliberately
-chooses that anti-probing behavior.
+with respect to the replay key. For the one-shot acceptance paths:
+
+| Observation | Identity | Replay state |
+| --- | --- | --- |
+| Validation fails before insertion | Withhold | No new mark. A separate rate limit can apply. |
+| Store reports a duplicate | Withhold | Preserve the existing reservation. |
+| Insertion or required replication is unconfirmed, including lost or short replies | Withhold | A mark may exist. Never assume rollback or remove it on error. |
+| Insertion confirmed, then trust, appraisal or freshness fails | Withhold | Keep the mark through its retention deadline. |
+| Insertion confirmed and all required checks pass | Return | Keep the mark through its retention deadline. |
+
+After an uncertain commit, a fresh verifier challenge may be needed. The
+application must reconcile unknown operation outcomes independently. A
+successful authentication does not establish that an external effect occurred.
+Confirmation depends on the selected storage topology. A replica acknowledgement
+alone cannot guarantee retention under an arbitrary failover.
 
 ## 18. Core cache-safety rules
 
@@ -1033,6 +1240,131 @@ result.
 
 The broader RFC 9111 response-cache profile is non-normative for core identity
 binding and is kept in `docs/http-cache-profile.md`.
+
+### 18.1 Optional session-bound inference KV cache
+
+This repository extension governs a model's attention keys and values
+(KV) retained between generation requests. It covers implicit prefix caches,
+replicas and offloaded copies. Conversation history, response caching and
+one-shot replay reservations have separate lifetimes. The application
+controls admission and the inference backend controls the tensor storage.
+
+**KV-01. Selection and capability.** A Direct-Agent deployment MAY select
+`asb.session-kv.v1` by trusted local policy before dispatch. It is off by
+default. Selection adds no claims, headers, exporter inputs, replay keys
+or changes to v1 acceptance. A peer MUST NOT select or weaken the policy.
+When selected, the application MUST establish that every participating
+backend enforces the following controls before sending any input. Unknown
+capability, an unsupported version or an uncontrolled cache MUST stop
+dispatch. An opaque provider's routing key, retention option, reported hit
+or HTTP `no-store` alone cannot establish these guarantees.
+
+For each backend version and configuration, this check MUST establish
+that the application can issue a targeted KV erase command or equivalent
+operation and verify completion under KV-05. If either capability is
+missing or unverified, the application MUST NOT send the input. See
+Section 25.1 for the llama.cpp example.
+
+**KV-02. Isolation.** The verifier MUST assign a fresh, non-transferable
+local session identifier to each accepted live channel, including each
+resumption or reconnect. It MUST derive the cache partition from that
+identifier and all of the following trusted inputs.
+
+- The verification profile, verifier, issuer, audience, exact grant digest,
+  authenticated principal, Agent and confirmation key, tenant and service.
+- The authorized task or thread, delegation, effective permissions,
+  applicable attestation and local policy revision.
+- The serving backend and approved runtime, effective model weights,
+  adapter, tokenizer, template, inference configuration and approval
+  generation. An old approval MUST NOT revive when a digest recurs.
+
+Each entry MUST have a fresh generation and bind the exact reusable token
+prefix, positions and other model inputs that affect that prefix, including
+system, tool and multimodal context. Use unambiguous, domain-separated
+representations and verify equality before use. Missing or ambiguous
+bindings MUST fail closed. A different partition or prefix MUST NOT read,
+extend or observe a hit on this entry. A separately authorized miss MAY
+allocate a fresh generation. A connection alone, a caller's handle or a
+per-request exporter digest cannot identify the partition. A deployment
+that constrains model state MUST establish the approved state for this
+invocation, including runtime updates. A file digest alone is insufficient.
+
+**KV-03. Admission and reuse.** Each fill or reuse MUST follow a fresh
+successful Section 12 decision for the exact current request, including
+its own proof, policy checks and confirmed replay reservation. A retry
+requires a new decision. Before writing any copy, the controller MUST
+durably track its location and generation for recovery. The backend MUST
+check the live partition, generation, prefix and deadlines at the point
+of access and again before publishing a fill or releasing any derived
+output. These operations MUST serialize with invalidation across workers.
+Two different authorized requests may reuse the same prefix on one
+session. Neither a cache handle nor a prior acceptance grants authority.
+KV operations MUST NOT release or shorten a replay reservation.
+
+**KV-04. Retention.** Before a fill, the controller MUST set a finite
+absolute use deadline no later than the earliest of the creating
+assertion's effective expiry, the session and policy deadlines and the
+allocation time plus a finite local retention limit. Each access MUST
+also respect the current assertion's expiry and any tighter limit.
+At equality the corresponding permission expires. Hits, retries and
+refreshes MUST NOT extend the entry deadline. Uncertain time or rollback
+MUST prevent use.
+
+**KV-05. Invalidation and destruction.** At the entry deadline, session
+end, observed revocation, loss of trusted state, change of a bound
+authority or model, restart, eviction or explicit purge, the controller
+MUST immediately fence the affected generation. It MUST refuse further
+reads, late writes and output release, cancel or drain outstanding work,
+and initiate destruction of every copy. Recovery MUST start closed and
+reconcile outstanding cleanup before reassigning storage. A fenced
+generation MUST never reopen, even if trust returns.
+
+The application MUST support an explicit purge by an authorized local
+controller. It MUST resolve the target from trusted state and check the
+caller's authority over that session before acting. A remote request,
+if supported, MUST pass Section 12 for the exact purge request. A handle
+alone conveys no authority. A session purge MUST close cache admission
+for that session even when the inventory is unavailable. This cutoff MUST
+serialize with admission and registration of new copies. The purge MUST
+cover every generation with outstanding state, including fills in
+progress and earlier cleanup still pending. An authorized retry MUST
+preserve the original target and return pending until destruction of every
+outstanding generation is confirmed. A purge MUST remain pending while
+its inventory is unavailable, incomplete or unverified. Only a verified
+complete inventory can establish that no generation requires confirmation.
+Automatic cleanup MUST proceed even after the session ends.
+
+For each outstanding copy, the controller MUST select the erase
+operation and its target from trusted configuration and the recorded
+location and generation. It MUST NOT forward a caller-supplied command
+or slot number to the backend. A purge MUST NOT erase another session's
+state, even if the backend offers only a global reset.
+
+For example, if an erase command identifies only a reusable slot, the
+controller must keep the slot exclusive while that command can still
+take effect. Otherwise a late erase could clear the next owner's data.
+
+The controller MUST keep a durable pending record until all workers have
+quiesced and authenticated completion evidence matches the recorded
+cleanup operation, identifies the backend, session, partition and
+generation, and covers every copy of that generation.
+The deployment MUST specify the destruction method and evidence required
+for each storage tier. Releasing a handle or clearing a lookup table is
+insufficient. Only after confirmation MAY the controller report
+destruction and release the allocation. On failure, timeout or lost
+acknowledgement it MUST keep the allocation inaccessible, retry
+idempotently and escalate at a finite local cleanup deadline. A stale
+acknowledgement, request for deletion, or passage of time MUST NOT count
+as completion. Logical denial is immediate at the local boundary.
+Physical erasure depends on the backend and its evidence contract.
+
+**KV-06. Disclosure.** Only authorized operators MAY receive diagnostic
+cache outcomes. Operator diagnostics MUST limit these outcomes to coarse
+states such as denied, cleanup pending or destruction confirmed.
+Diagnostics and provider routing hints MUST NOT carry prompts, tensors,
+credentials, binding material, partition identifiers or stable prefix
+digests. The application MUST NOT expose other partitions' cache status
+to callers.
 
 ## 19. Privacy and correlation controls
 
@@ -1196,6 +1528,14 @@ computation state, and authorization decisions.
 
 ## 25. Implementation status
 
+Section 18.1 is a target for application and backend implementations.
+The [formal models](../formal/MODEL_MAP.md#session-bound-inference-kv-cache)
+check selected properties. The Go verifier and model launchers do not
+implement this extension or certify any provider's cache lifecycle.
+
+The managed llama.cpp launcher supports the narrower slot cleanup
+described in Section 25.1. It never reuses a KV prefix across requests.
+
 The reusable validator lives in `pkg/atls/identitypolicy`. It implements the
 expected-versus-observed comparison model and session-bound assertion validation
 described in this profile. The client transport calls it when
@@ -1252,7 +1592,7 @@ Statement, checks binding-signer authorization, compares the resulting assertion
 with local expected `identitypolicy.Policy` values and the accepted TLS session
 binding, and only then marks the binding nonce in the replay cache.
 
-The implemented production profile covers:
+The Direct-Agent v1 verification path covers:
 
 - trusted Manager or policy-authority key lookup for Identity Grants through
   `JWTVerifyOptions`;
@@ -1263,7 +1603,10 @@ The implemented production profile covers:
 - comparison with the accepted TLS endpoint key, TLS exporter hash, request
   context, and optional attestation binder;
 - local `identitypolicy.Policy` comparison for required D3 through D6 values;
-- replay-cache enforcement before the observed identity is accepted;
+- replay-cache enforcement before the observed identity is accepted.
+
+Separate experimental adapters and evaluation harnesses cover:
+
 - local Gateway Route Assertion validation for gateway-routed deployments,
   including policy-bound diversion and required final-Agent holder-of-key proof
   checks;
@@ -1271,16 +1614,74 @@ The implemented production profile covers:
 - local QUIC/TLS early-data authentication gating coverage for pre-binding
   rejection.
 
-`pkg/production` composes the Direct-Agent v1 checks with role-separated trust
-and revocation snapshots, signed attestation-result appraisal, and a
-TLS-protected Redis/Valkey SETNX adapter. The concrete supported choices and
-consumer boundary are fixed in `docs/production-deployment-profile.md`.
+The [supported API](API_COMPATIBILITY.md) includes both `pkg/production`
+compositions. Both check role-separated trust and revocation snapshots.
+The attested composition also requires authenticated attestation results.
+Software-only omits appraisal and forbids an attestation binder.
 
-Each deployment still supplies its own trusted keys, expected policy values,
-revocation data, Redis/Valkey service, and attestation verifier output. Those
-sources can be Manager configuration, Agent metadata, computation state, an
-authorization policy engine, or a fail-closed registry integration. They must
-not be raw peer-controlled metadata.
+Each deployment supplies its own trusted keys, expected policy values,
+revocation data and shared replay service. The repository provides a
+TLS-protected Redis/Valkey adapter. Only attested deployments supply
+attestation verifier output. All policy inputs must come from trusted
+configuration or an equivalent fail-closed source. See the
+[deployment profile](production-deployment-profile.md) for the consumer
+boundary.
+
+### 25.1 Managed llama.cpp slot erasure
+
+The [managed GGUF launcher](llm-model-bundles.md#managed-llamacpp-slot-cleanup)
+starts a private llama.cpp server with `--parallel 1`, `--slots` and a
+private `--slot-save-path` to enable slot actions. It never requests
+save or restore. It disables the secondary prompt cache and context
+checkpoints with `--cache-ram 0` and `--ctx-checkpoints 0`.
+
+At startup, before sending a prompt, the launcher runs these
+[slot checks](../pkg/llmruntime/llama_slot.go) over a private Unix
+socket. Cleanup after a completed generation uses the same sequence.
+
+1. `GET /slots` must report exactly one idle slot with `id` zero.
+   Read its `n_prompt_tokens` count.
+2. Send `POST /slots/0?action=erase` with no body. Require HTTP 200
+   and a JSON receipt with exactly two fields. Check that `id_slot`
+   is zero and `n_erased` equals the previous count.
+3. Repeat `GET /slots`. Require the same idle slot with
+   `n_prompt_tokens` zero.
+
+At startup or before the current session uses the slot, the launcher
+treats the absence of both the count and `id_task` as zero. After use
+or a positive pre-erase count, the readback must explicitly report zero.
+
+`ManagedGGUF.Generate` withholds the result until cleanup succeeds.
+For [explicit control](../pkg/llmruntime/kv_session.go), a trusted local
+owner calls `BeginKVSession` after authorization. `KVSession.Generate`
+permits one generation and returns a successful result before cleanup.
+The owner calls `Purge` for manual erasure or `Close` to end the session.
+Cancellation starts cleanup. Call `Close` to wait for confirmation.
+
+An unconfirmed erase blocks reassignment. If only the readback failed,
+the owner can retry `Purge` on the same session. Ambiguous delivery of
+a generation or erase request requires retiring the server.
+
+This check confirms logical removal from one slot. It establishes
+neither physical memory erasure nor destruction of all copies under
+KV-05. The launcher sends no slot commands to Transformers or external
+endpoints. Direct-Agent v1 exposes no remote slot command.
+
+### 25.2 Protected llama.cpp inference
+
+Select `composite.BeginLlama` with an approved local GGUF bundle,
+the [guarded build](../integrations/llama/README.md) and the
+[platform integration](composite-attestation.md) for signed appraisals,
+protected transfer and device isolation. Ordinary slot cleanup alone
+cannot enable this mode.
+
+The guarded server checks CUDA transfers and graph submission. During
+`llama_memory_clear` with data clearing enabled, it requires a synchronized
+zero-fill of a nonempty CUDA buffer. The controller withholds text until
+native cleanup, the Section 25.1 slot checks and final path validation
+succeed. These observations do not verify every byte of device memory.
+Hardware qualification is still required. This path excludes streaming,
+multiple GPUs, confidential weight preload and KV reuse.
 
 ## 26. Evaluation boundary
 
@@ -1326,6 +1727,8 @@ attestation replay.
 A direct-Agent implementation conforms to this profile only when all of the
 following are true for required-mode identity acceptance:
 
+- the deployment names its D2 construction and replay domain, verifies only
+  that construction and documents its retention and confirmation assumptions;
 - the Manager or policy-authority signature on the Identity Grant is verified
   under a locally trusted key namespace;
 - the Session Binding Statement signature is verified under the confirmation key
@@ -1345,6 +1748,17 @@ following are true for required-mode identity acceptance:
   audience, and duplicate-claim confusion;
 - gateway-routed deployments additionally validate a Gateway Route Assertion and
   do not treat gateway TLS binding as final-Agent proof.
+
+A deployment claiming Section 18.1 MUST additionally demonstrate KV-01
+through KV-06 for every selected backend, including concurrent invalidation,
+recovery and evidence of destruction. Core v1 conformance alone makes no
+claim about inference state.
+
+A deployment claiming Section 11.3 MUST additionally demonstrate CA-01
+through CA-06 with independent observations of the protected channel
+peer, actual execution target and output destination, including changes
+between appraisal and use. For llama.cpp, demonstrate LC-01 through
+LC-03 as well. Core v1 conformance alone makes no GPU claim.
 
 ## Appendix A. Identity Grant JWT claim map
 

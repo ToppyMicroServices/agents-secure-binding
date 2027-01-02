@@ -193,6 +193,11 @@ equal to both models plus two copies of the server binary. Use a self-contained
 `llama-server` build, or one whose shared libraries still resolve from the
 copied executable; shared libraries are not covered by the executable digest.
 
+The GGUF launcher requires a build supporting
+[private slot erasure and readback](../../docs/llm-model-bundles.md#managed-llamacpp-slot-cleanup).
+Each agent verifies an empty slot before releasing a generation result.
+An unconfirmed erase fails the operation. The v1 wire format is unchanged.
+
 With the default text format, stdout shows the Agent A request and Agent B
 reply. JSON reports contain run metadata and decisions, but no prompt, reply,
 or model digest. This workflow supports both Direct-Agent v1 and the

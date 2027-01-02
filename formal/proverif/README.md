@@ -19,6 +19,14 @@ sh formal/proverif/run.sh
 
 The runner uses `proverif` from `PATH`, or `opam exec -- proverif`.
 
+Both runners compare all `RESULT` lines with the reviewed `.expected` file
+for that model. The five core and six Human obligations include the complete
+event arguments, quantifiers and verdicts printed by ProVerif 2.05. A new
+checker or a model edit can rename variables. Review any change to the query
+and its correspondence before updating the reference list. CI never rewrites
+these files. `sh formal/proverif/test-results.sh` also checks that omissions,
+duplicates, changed arguments, false results and incomplete proofs fail.
+
 ## Interpretation boundary
 
 The model uses ideal symbolic signatures and hashing and gives the public

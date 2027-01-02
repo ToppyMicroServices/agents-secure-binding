@@ -26,6 +26,11 @@ import (
 )
 
 func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
+	exerciseLoopbackServer(t, "", nil, nil)
+}
+
+func exerciseLoopbackServer(t *testing.T, directory string, protected *asbbinding.Operation, capture io.Writer) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	dir := t.TempDir()
@@ -83,8 +88,13 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(dir, "store")
-	store, err := lp.CreateSQLiteStore(ctx, directory)
+	var store *lp.SQLiteStore
+	if directory == "" {
+		directory = filepath.Join(dir, "store")
+		store, err = lp.CreateSQLiteStore(ctx, directory)
+	} else {
+		store, err = lp.OpenSQLiteStore(ctx, directory)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +108,7 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	}
 	address := listener.Addr().String()
 	_ = listener.Close()
-	profile := []byte(`{"schema":"asb.least-privilege.aws-s3/v1","role_arn":"arn:aws:iam::111122223333:role/asb-reader","region":"eu-west-1","credential_profile":"oidc","objects":[{"arn":"arn:aws:s3:::asb-test-bucket/read.txt","cost":1,"owner_account":"111122223333"}],"grants":[{"id":"read","policy":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::asb-test-bucket/read.txt"]}]}}],"required":["arn:aws:s3:::asb-test-bucket/read.txt"],"allowed":["arn:aws:s3:::asb-test-bucket/read.txt"],"max_response_bytes":1024}`)
+	profile := []byte(loopbackProfile)
 	cli := write("aws", []byte("#!/bin/sh\nexit 91\n"))
 	if err = os.Chmod(cli, 0o700); err != nil {
 		t.Fatal(err)
@@ -112,7 +122,15 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	serverContext, stop := context.WithCancel(ctx)
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- Serve(serverContext, configPath) }()
+	if capture == nil {
+		go func() { done <- Serve(serverContext, configPath) }()
+	} else {
+		loaded, err := loadConfig(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { done <- serveConfigured(serverContext, loaded, loaded.executor.Execute, capture) }()
+	}
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(caPEM)
 	clientPair, err := tls.X509KeyPair(clientCert, clientKey)
@@ -123,6 +141,9 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: time.Second}
 	op := asbbinding.Operation{ID: namespace + "/read", MandateID: namespace + "/mandate", Action: lp.Action{Operation: "s3:GetObject", Resource: "arn:aws:s3:::asb-test-bucket/read.txt"}}
+	if protected != nil {
+		op = *protected
+	}
 	body, err := json.Marshal(asbbinding.HTTPChallengeRequest{Mode: "execute", Operation: op})
 	if err != nil {
 		t.Fatal(err)
@@ -170,8 +191,8 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 	}
 	_, _ = io.Copy(io.Discard, response.Body)
 	_ = response.Body.Close()
-	if response.StatusCode == http.StatusOK {
-		t.Fatal("execution accepted without mandate/proof")
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatal("expected forbidden without mandate/proof")
 	}
 	anonymous := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool, ServerName: "localhost"}}
 	defer anonymous.CloseIdleConnections()
@@ -193,3 +214,5 @@ func TestProductServerRequiresMutualTLSAndASBProof(t *testing.T) {
 		t.Fatal("server did not stop")
 	}
 }
+
+const loopbackProfile = `{"schema":"asb.least-privilege.aws-s3/v1","role_arn":"arn:aws:iam::111122223333:role/asb-reader","region":"eu-west-1","credential_profile":"oidc","objects":[{"arn":"arn:aws:s3:::asb-test-bucket/read.txt","cost":1,"owner_account":"111122223333"}],"grants":[{"id":"read","policy":{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:GetObject","Resource":["arn:aws:s3:::asb-test-bucket/read.txt"]}]}}],"required":["arn:aws:s3:::asb-test-bucket/read.txt"],"allowed":["arn:aws:s3:::asb-test-bucket/read.txt"],"max_response_bytes":1024}`

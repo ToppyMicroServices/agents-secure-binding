@@ -60,9 +60,13 @@ includes the certificate fix. Historical test records and qualified binary
 hashes retain their original toolchains. The final checks and merge are tracked
 in [PR #76](https://github.com/ToppyMicroServices/agents-secure-binding/pull/76).
 
-Current build, test and package toolchains use Go 1.26.11 to address
+Go 1.26.11 addressed
 `GO-2026-6859` in `net/http`, reported by the required vulnerability checks for
 [PR #103](https://github.com/ToppyMicroServices/agents-secure-binding/pull/103).
+
+Build, test and package toolchains now use Go 1.26.12. The root and Cocos
+modules use `golang.org/x/net` v0.64.0. These updates address the five Go
+advisories reported by [CI on `c1b8a3f`](https://github.com/ToppyMicroServices/agents-secure-binding/actions/runs/48990129167/job/150683135085).
 The vulnerability gates remain enabled.
 
 The [Debian workflow](../.github/workflows/debian-distribution.yaml) checks the

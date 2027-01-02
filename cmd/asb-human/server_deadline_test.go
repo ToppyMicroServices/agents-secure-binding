@@ -27,7 +27,11 @@ func TestServersBoundIncompleteRequestBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { running.close(t.Context()) })
+	t.Cleanup(func() {
+		if err := running.close(t.Context()); err != nil {
+			t.Error(err)
+		}
+	})
 	for name, server := range map[string]*http.Server{"core": running.core, "web": running.web} {
 		if server.ReadTimeout != 15*time.Second {
 			t.Fatalf("%s body deadline = %v, want 15s", name, server.ReadTimeout)

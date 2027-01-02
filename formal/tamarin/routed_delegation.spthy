@@ -1,0 +1,124 @@
+/* Copyright (c) 2026 ToppyMicroServices OÜ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+theory ASB_Routed_Delegation
+begin
+
+builtins: signing, hashing
+
+/* Target profile with one accepted parent per fresh realm. A Human-facing
+ * gateway is the Actor. A different router attests its observed upstream
+ * proof on the relying party's channel. Channel values are trusted local
+ * handles. Neither channel is secret. The transport supplies the pairing.
+ * The local delegation policy is independent of the operation grant. */
+rule Setup:
+  [ Fr(~v), Fr(~manager), Fr(~actor), Fr(~router), Fr(~parent), Fr(~child) ]
+  -->
+  [ !Keys(~v, ~manager, ~actor, ~router),
+    !Request(~v, ~parent, ~child, 'read'),
+    !Request(~v, ~parent, ~child, 'read-plus-admin'),
+    !Policy(~v, ~parent, ~child, 'read'),
+    Parent(~v, ~parent, 'alice'),
+    Out(<~v, ~parent, ~child, pk(~manager), pk(~actor), pk(~router)>) ]
+
+rule Decide:
+  let ctx = <'delegate', p, c, 'alice', 'bob', rights>
+  in
+  [ !Policy(v, p, c, rights) ]
+  --[ Permitted(v, p, ctx) ]->
+  [ !Permit(v, p, ctx) ]
+
+rule Grant:
+  let ctx = <'delegate', p, c, 'alice', 'bob', rights>
+      payload = <'human-grant', v, pk(a), ctx, ~id>
+      g = <payload, sign(payload,m)>
+  in
+  [ !Keys(v,m,a,r), !Request(v,p,c,rights), Fr(~id) ]
+  --[ Granted(v, pk(a), ctx, g) ]->
+  [ !Authorized(v, pk(a), ctx, g), Out(g) ]
+
+/* The two channels, their nonces and the request are verifier-local facts.
+ * More than one attempt may be pending for either request. */
+rule Open:
+  let ctx = <'delegate', p, c, 'alice', 'bob', rights>
+  in
+  [ !Request(v,p,c,rights), Fr(~ah), Fr(~an), Fr(~rh), Fr(~rn) ]
+  --[ Opened(v,ctx,~ah,~an,~rh,~rn) ]->
+  [ !Pending(v,ctx,~ah,~an,~rh,~rn),
+    HolderUnused(v,~an), RouteUnused(v,~rn),
+    Out(<v,ctx,~ah,~an,~rh,~rn>) ]
+
+rule Assert_For_Human:
+  let msg = <'for-human', v, h(g), ctx, ah, an>
+  in
+  [ !Keys(v,m,a,r), !Authorized(v,pk(a),ctx,g),
+    !Pending(v,ctx,ah,an,rh,rn) ]
+  --[ Asserted(v,pk(a),ctx,g,ah,an) ]->
+  [ Out(<g,sign(msg,a)>) ]
+
+rule Route:
+  let msg = <'for-human', v, h(g), ctx, ah, an>
+      route = <'route', v, pk(a), h(g), ctx, rh, rn, ah, an, h(proof)>
+  in
+  [ !Keys(v,m,a,r), !Pending(v,ctx,ah,an,rh,rn), In(<g,proof>) ]
+  --[ Eq(verify(proof,msg,pk(a)), true),
+      Observed(v,pk(r),pk(a),ctx,g,ah,an,rh,rn) ]->
+  [ Out(<g,proof,sign(route,r)>) ]
+
+rule Verify:
+  let payload = <'human-grant', v, pk(a), ctx, id>
+      g = <payload,sig>
+      msg = <'for-human', v, h(g), ctx, ah, an>
+      route = <'route', v, pk(a), h(g), ctx, rh, rn, ah, an, h(proof)>
+  in
+  [ !Keys(v,m,a,r), !Pending(v,ctx,ah,an,rh,rn), In(<g,proof,attestation>) ]
+  --[ Eq(verify(sig,payload,pk(m)), true),
+      Eq(verify(proof,msg,pk(a)), true),
+      Eq(verify(attestation,route,pk(r)), true),
+      Checked(v,pk(r),pk(a),ctx,g,ah,an,rh,rn) ]->
+  [ Ready(v,pk(r),pk(a),ctx,g,ah,an,rh,rn) ]
+
+/* One atomic transaction consumes the original parent revision and both
+ * reservations. The persistent result retains the Human and Actor separately.
+ * This target assumes durable storage and a trusted policy decision. */
+rule Delegate:
+  let ctx = <'delegate', p, c, human, target, rights>
+  in
+  [ Ready(v,router,actor,ctx,g,ah,an,rh,rn), !Permit(v,p,ctx),
+    Parent(v,p,human), HolderUnused(v,an), RouteUnused(v,rn) ]
+  --[ Delegated(v,router,actor,ctx,g,ah,an,rh,rn),
+      ChildOffered(v,p,c,human,target,rights) ]->
+  [ !Retained(v,p,c,human,actor,router,ctx,g) ]
+
+restriction equality:
+  "All x y #i. Eq(x,y)@i ==> x = y"
+
+lemma delegation_has_both_hops:
+  "All v r a x g ah an rh rn #i.
+     Delegated(v,r,a,x,g,ah,an,rh,rn)@i ==>
+     (Ex #j #k #l #o #t.
+       Granted(v,a,x,g)@j & Opened(v,x,ah,an,rh,rn)@k &
+       Asserted(v,a,x,g,ah,an)@l & Observed(v,r,a,x,g,ah,an,rh,rn)@o &
+       Checked(v,r,a,x,g,ah,an,rh,rn)@t &
+       #j < #l & #k < #l & #l < #o & #o < #t & #t < #i & not (a = r))"
+
+lemma child_requires_exact_permit:
+  "All v p c human target rights #i.
+     ChildOffered(v,p,c,human,target,rights)@i ==>
+     (Ex #j. Permitted(v,p,<'delegate',p,c,human,target,rights>)@j &
+             #j < #i & rights = 'read' & human = 'alice' & target = 'bob')"
+
+lemma one_child_per_parent_revision:
+  "All v p c h t s c2 h2 t2 s2 #i #j.
+     ChildOffered(v,p,c,h,t,s)@i & ChildOffered(v,p,c2,h2,t2,s2)@j ==> #i = #j"
+
+lemma honest_delegation:
+  exists-trace
+  "Ex v p c #i. ChildOffered(v,p,c,'alice','bob','read')@i"
+
+lemma authenticated_expansion_reaches_policy:
+  exists-trace
+  "Ex v p c r a g ah an rh rn #i.
+     Checked(v,r,a,<'delegate',p,c,'alice','bob','read-plus-admin'>,g,ah,an,rh,rn)@i"
+
+end

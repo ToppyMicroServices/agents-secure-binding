@@ -67,7 +67,23 @@ Accordingly:
 
 ## Running TLC
 
-Use a verified `tla2tools.jar`:
+CI uses Java 21 and the [v1.7.4 JAR](https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar)
+(TLC 2.19, SHA-256
+`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`)
+for all three finite checks. Each runner uses a private temporary directory.
+It compares the top-level `*Invariant` definitions with the active configuration
+and checks completion, distinct states and an empty queue. A changed model
+or bound requires review of these expectations.
+
+| Model | Enabled invariants | Distinct states | Depth |
+| --- | ---: | ---: | ---: |
+| DurableGate | 11 | 1,555,674 | 47 |
+| HumanIngressCommitRetry | 9 | 165,185 | 21 |
+| HumanRelayDispatch | 10 | 168,100 | 17 |
+
+These counts were reproduced with the pinned JAR on 18 December 2026.
+The older result files describe earlier runs, including different builds
+of the Human checker. Use a verified `tla2tools.jar`:
 
 ```sh
 TLA2TOOLS_JAR=/path/to/tla2tools.jar \
@@ -108,9 +124,40 @@ TLA2TOOLS_JAR=/path/to/tla2tools.jar \
 The models treat journal writes and dispatch reservations as atomic, but do not
 make an external effect atomic with those writes. Ghost effect/provider truth is
 never used by an implementation action; only the modeled environment may turn
-it into trusted reconciliation evidence. Human ingress does not yet compose
-`operationjournal.AcceptanceStore` with TaskCoord mutation, and the relay has no
-production durable Store, fencing, or provider-reconciliation adapter. No
-refinement to current Go code is claimed. See
+it into trusted reconciliation evidence. The single-host SQLite transaction,
+Linux file-backed dispatch and trusted reconciliation interface cover parts
+of these contracts. They do not establish durable agreement across hosts or
+the truth of a live provider's history. No refinement to current Go code is
+claimed. See
 `../HUMAN_COORDINATION_MAP.md` and `HUMAN_RESULTS.md` for the mappings,
 assumptions, exact finite bounds, and recorded results.
+
+## Distributed state and coordination
+
+These finite target contracts have different assumptions. Their conjunction
+is not a proof about a single deployed system.
+
+| Question | What held in the checked graph | Boundary and control |
+| --- | --- | --- |
+| [Replay after repeated failures](ReplayRecovery.md) | Single use with serialized 2-of-3 decisions and durable quarantine. Physical retention with at most one unrepaired loss. | Restoring both copies before repair loses the mark. Withholding decisions can preserve single use while progress stops. |
+| [Revocation at every verifier](RevocationVisibility.md) | A read after local notice refuses. An atomic authoritative decision respects the cutoff. | A partition can delay notice indefinitely. Even an online check can precede a later decision. |
+| [Exactly one external effect](ExternalEffect.md) | A journal limits repeated delivery. A stronger contract also achieves progress with a durable queue, atomic receiver and fairness. | A crash can leave zero effects. Redelivery to a receiver without deduplication can cause two. |
+| [Human, Gateway and Delegation](CoordinationChain.md) | The one-level composition preserves responsibility, scope, both replay reservations and recovery provenance. | Both authenticated hops and an atomic transaction are assumptions. The Go integration covers one Human-facing Actor. |
+
+From the repository root use the TLC 2.19 jar and checksum in the
+[formal workflow](../../.github/workflows/asb-formal.yaml).
+
+```sh
+export TLA2TOOLS_JAR=/absolute/path/to/tla2tools.jar
+export TLC_REPORT_DIR="$(mktemp -d)"
+sh formal/tla/run_boundaries.sh
+```
+
+The runner checks six complete state graphs and 17 separate counterexample
+or reachability runs. A positive reachability test asks TLC to refute the
+absence of the desired observation. The runner requires the expected
+exit status and diagnostic, including the named invariant for a safety
+failure. Set the optional report directory to keep configurations and
+traces. They contain only model data. The state counts are per configuration
+with one TLC worker. Cyclic graphs have no fixed step cutoff. Domain sizes,
+failure assumptions and liveness conditions are given on each model page.

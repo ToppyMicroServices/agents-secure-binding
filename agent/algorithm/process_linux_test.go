@@ -198,7 +198,11 @@ func TestContainedProcessHelper(t *testing.T) {
 	}
 	if args[0] == "leaf" {
 		pid, err := os.Readlink("/proc/self")
-		if err != nil || os.WriteFile(filepath.Join(args[1], "descendant"), []byte(pid), 0o600) != nil {
+		// The parent observes the filename before signaling ready. Publish
+		// a complete PID so a concurrent stat cannot expose an empty file.
+		tmp := filepath.Join(args[1], "descendant.tmp")
+		if err != nil || os.WriteFile(tmp, []byte(pid), 0o600) != nil ||
+			os.Rename(tmp, filepath.Join(args[1], "descendant")) != nil {
 			os.Exit(91)
 		}
 		time.Sleep(30 * time.Second)

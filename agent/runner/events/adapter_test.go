@@ -136,3 +136,15 @@ func TestSendEventWithEmptyStrings(t *testing.T) {
 
 	mockClient.AssertExpectations(t)
 }
+
+func TestDeliveryContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	client := new(mockLogClient)
+	client.On("SendEvent", ctx, mock.Anything).Return(ctx.Err()).Once()
+	failures := 0
+	svc := NewAdapterWithContext(ctx, client, testServiceName, func() { failures++ })
+	svc.SendEvent("fixture", "status", "ok", nil)
+	client.AssertExpectations(t)
+	assert.Equal(t, 1, failures)
+}

@@ -67,7 +67,7 @@ and revocation lifecycle. The current approval does not assert a tested backup.
 
 ## Prepare and review
 
-For the Go 1.26.11 update, qualify Debian version `2.0.0~rc.3-2` from the
+For the Go 1.26.12 update, qualify Debian version `2.0.0~rc.3-2` from the
 merged source. The published `2.0.0~rc.3-1` Human executable was built with
 Go 1.26.10. Monthly signing preserves its package bytes, so use the new-payload
 procedure below. On the release commit, run **ASB Debian distribution** with

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -212,7 +213,7 @@ func readPrivateSource(path string, limit int64) ([]byte, error) {
 	return raw, nil
 }
 
-func (e *Executor) assume(ctx context.Context, id string, policy []byte) (result credentials, resultErr error) {
+func (e *Executor) assume(ctx context.Context, policy []byte) (result credentials, resultErr error) {
 	stage, code := "identity", "source_unavailable"
 	var cli *CLIFailure
 	defer func() {
@@ -233,8 +234,13 @@ func (e *Executor) assume(ctx context.Context, id string, policy []byte) (result
 	if err := os.WriteFile(configFile, []byte{}, 0o600); err != nil {
 		return credentials{}, ErrProvider
 	}
-	hash := sha256.Sum256([]byte(id))
-	name := "asb-" + hex.EncodeToString(hash[:16])
+	// Session names can appear in provider logs. Keep the existing shape
+	// without exposing an operation ID or a stable derivative of it.
+	var nonce [16]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return credentials{}, ErrProvider
+	}
+	name := "asb-" + hex.EncodeToString(nonce[:])
 	args := []string{"--region", e.profile.spec.Region, "--endpoint-url", "https://sts." + e.profile.spec.Region + ".amazonaws.com", "--output", "json", "--no-cli-pager", "--no-cli-auto-prompt"}
 	if e.config.WebIdentityTokenFile != "" {
 		raw, readErr := readPrivateSource(e.config.WebIdentityTokenFile, 20001)
