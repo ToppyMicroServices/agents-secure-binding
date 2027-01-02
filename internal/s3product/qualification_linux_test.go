@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -249,6 +250,7 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 	waitProduct(t, h)
 	assertOfflineServiceExecutable(t, h)
 	capability := h.authorize(t, solution)
+	window := serviceInvocation(t)
 	done := executeAsync(t, h, capability)
 	awaitCLI(t, h)
 	start := time.Now()
@@ -257,7 +259,11 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 	if status := <-done; status != http.StatusConflict || time.Since(start) < time.Second {
 		t.Fatal("systemd interrupted STS rather than draining")
 	}
-	awaitSystemdSTSDiagnostic(t, t.Context(), h.operation.ID, stsDeniedCode)
+	awaitSystemdSTSDiagnostic(t, t.Context(), window, stsDeniedCode)
+	// The unit has stopped. Match the entire bounded stream, including
+	// a pre-dispatch failure and the independent shutdown control.
+	window.checkStopped(t, "sts/AccessDenied", "shutdown/draining")
+	t.Log("O09 namespaced journal matched both expected events")
 	if systemctl(t, "show", "asb-s3", "--property=MainPID", "--value") != "0" {
 		t.Fatal("main process retained after stop")
 	}
@@ -320,6 +326,57 @@ func TestOfflineSystemdLifecycle(t *testing.T) {
 	if state.Uncertain != 3 {
 		t.Fatal("identity renewal lost uncertain history")
 	}
+	// The original journal remains untouched. Only a fresh, stopped copy
+	// receives a synthetic terminal result for each readback exercise.
+	var captures []map[string]string
+	var previousInvocation string
+	checkO09RetainedResults(t, h, capability, func(check func()) {
+		if err := os.WriteFile("/etc/asb-s3/config.json", liveJSON(t, h.config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec.CommandContext(t.Context(), "chown", "-R", "asb-s3:asb-s3", h.config.StoreDirectory).Run(); err != nil {
+			t.Fatal("cannot prepare offline journal copy")
+		}
+		systemctl(t, "start", "asb-s3.service")
+		waitProduct(t, h)
+		w := serviceInvocation(t)
+		invocation := strings.TrimPrefix(w[len(w)-1], "_SYSTEMD_INVOCATION_ID=")
+		if len(captures) > 0 && !differentInvocation(previousInvocation, invocation) {
+			t.Fatal("paired samples reused an invocation")
+		}
+		previousInvocation = invocation
+		account, err := user.Lookup("asb-s3")
+		if err != nil {
+			t.Fatal("service identity unavailable")
+		}
+		group, err := user.LookupGroup("asb-s3")
+		if err != nil {
+			t.Fatal("service group unavailable")
+		}
+		identity := journalIdentity{invocation, systemctl(t, "show", "asb-s3.service", "--property=MainPID", "--value"), account.Uid, group.Gid}
+		check()
+		systemctl(t, "stop", "asb-s3.service")
+		w.checkStopped(t, "shutdown/draining")
+		// Request every field. Two entries suffice to detect overflow of
+		// the expected single shutdown record. Do not print journal bytes.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "journalctl", append(w, "--output=json", "--lines=2")...)
+		raw, err := captureJournalEnvelope(cmd, cancel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		envelope, ok := journalEnvelope(raw, identity)
+		if !ok {
+			t.Fatal("journal envelope outside frozen policy")
+		}
+		captures = append(captures, envelope)
+	})
+	if len(captures) != 2 || !maps.Equal(captures[0], captures[1]) {
+		t.Fatal("paired journal envelope mismatch")
+	}
+	t.Log("O09 namespaced journal matched both retained outcomes")
+	t.Log("O09 distinct invocations matched both complete journal envelopes")
 	t.Logf("systemd_drain_ms=%d enabled=true authenticated_asb=true emergency_fenced=true private_tmp_cleaned=true projector_renewed=true uncertain_records=3", drain.Milliseconds())
 }
 
@@ -583,6 +640,99 @@ func TestOfflineSystemdBoot(t *testing.T) {
 		t.Fatal("container reboot redispatched consumed authority")
 	}
 	t.Log("container_boots=2 physical_host_reboot=not_tested real_aws=false repeat_dispatches=0")
+}
+
+func TestOfflineProductO09Diagnostics(t *testing.T) {
+	h, solution := offlineProduct(t)
+	var stdout, stderr bytes.Buffer
+	stop := h.startCaptured(t, 10*time.Second, &stdout, &stderr)
+	capability := h.authorize(t, solution)
+	for _, mode := range []string{"execute", "execute", "reconcile"} {
+		if mode == "reconcile" {
+			h.checkCollectorDenied(t)
+		}
+		status, response := h.requestO09(t, mode, capability)
+		if status != http.StatusConflict || response.Error != "outcome_unknown" || response.State != lp.ExecutionUnknown || response.Execution != nil {
+			t.Fatal("expected unresolved synthetic operation")
+		}
+	}
+	stop()
+	calls, err := os.ReadFile(h.config.AWSCLI + ".calls")
+	if err != nil || string(calls) != "call\n" {
+		t.Fatal("expected one synthetic invocation")
+	}
+	if stdout.Len() != 0 {
+		t.Fatal("unexpected service stdout")
+	}
+	checkO09Events(t, stderr.Bytes(), "sts/AccessDenied", "shutdown/draining")
+	receipt := inspectOperation(t.Context(), t, h)
+	if receipt.State != lp.ExecutionUnknown || receipt.EvidenceDigest != "" {
+		t.Fatal("wrong protected state")
+	}
+	checkO09RetainedResults(t, h, capability, func(check func()) {
+		stdout.Reset()
+		stderr.Reset()
+		stop := h.startCaptured(t, 10*time.Second, &stdout, &stderr)
+		check()
+		stop()
+		if stdout.Len() != 0 {
+			t.Fatal("unexpected service stdout")
+		}
+		checkO09Events(t, stderr.Bytes(), "shutdown/draining")
+	})
+}
+
+// Serve has no S3 outcome lookup. Complete only isolated copies of a stopped
+// synthetic journal, then exercise the installed binary's authenticated
+// terminal readback paths. Never manufacture a result in the original store.
+func checkO09RetainedResults(t *testing.T, h *liveProduct, capability lp.Capability, serve func(check func())) {
+	t.Helper()
+	before, err := os.ReadFile(h.config.AWSCLI + ".calls")
+	if err != nil || len(before) == 0 {
+		t.Fatal("missing synthetic adapter observation")
+	}
+	original := h.config.StoreDirectory
+	defer func() { h.config.StoreDirectory = original }()
+	seed, err := os.ReadFile(filepath.Join(original, "journal.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []lp.ExecutionState{lp.ExecutionSucceeded, lp.ExecutionFailed} {
+		dir, err := os.MkdirTemp(h.directory, "readback-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "journal.sqlite"), seed, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.config.StoreDirectory = dir
+		pending := inspectOperation(t.Context(), t, h)
+		if pending.State != lp.ExecutionUnknown || pending.EvidenceDigest != "" {
+			t.Fatal("synthetic source did not preserve uncertainty")
+		}
+		store, err := lp.OpenSQLiteStore(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		evidence := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("offline receipt "+string(state))))
+		want, err := store.Complete(t.Context(), pending.OperationID, pending.RequestDigest, state, evidence)
+		if closeErr := store.Close(); err != nil || closeErr != nil || want.State != state || want.EvidenceDigest != evidence {
+			t.Fatal("synthetic journal completion failed")
+		}
+		serve(func() {
+			h.checkCollectorDenied(t)
+			for _, mode := range []string{"execute", "reconcile"} {
+				status, response := h.requestO09(t, mode, capability)
+				if status != http.StatusOK || response.Error != "" || response.Execution == nil || *response.Execution != want {
+					t.Fatal("wrong protected terminal receipt", mode, status)
+				}
+			}
+		})
+		after, err := os.ReadFile(h.config.AWSCLI + ".calls")
+		if err != nil || !bytes.Equal(before, after) || inspectOperation(t.Context(), t, h) != want {
+			t.Fatal("readback changed the stored result or repeated the external call")
+		}
+	}
 }
 
 func TestOfflineProductIdentityRotation(t *testing.T) {

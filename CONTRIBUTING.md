@@ -6,7 +6,7 @@ security test vectors. Hardware attestation is optional for local development.
 
 ## Try it before changing it
 
-With Go 1.26.11 installed, run these commands from the repository root. They
+With Go 1.26.12 installed, run these commands from the repository root. They
 work in macOS, Linux and Windows shells; no TEE hardware or Docker is needed.
 
 ```text
@@ -79,3 +79,15 @@ tests, not to run the application.
 
 `docs/SSOT.md` is the source of truth for the security profile. Keep derived
 notes, reports, and test-vector descriptions aligned with it.
+
+After editing the SSOT, run `sh scripts/render-ssot.sh` from the repository
+root. This updates the TeX, PDF and SHA-256 manifest together. Inspect the
+rendered tables and byte strings before committing. The reference build uses
+Pandoc 3.1.11.1, pdfLaTeX (TeX Live 2022, including latex-extra and Latin
+Modern) and GNU coreutils. `sh scripts/render-ssot.sh --check` verifies the
+tracked set on Linux without LaTeX. Regenerate from Markdown whenever the
+source or renderer changes.
+
+Run `sh interop/direct-v1/check-releases.sh` in a full clone to compare
+the v1 reference and production vectors with the pinned releases. See
+[formal verification](formal/README.md) for the four separate model checks.

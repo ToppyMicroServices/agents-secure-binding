@@ -499,6 +499,9 @@ func readFakeLlamaTrace(t *testing.T, path string) []fakeLlamaTrace {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if state, err := os.ReadFile(path + ".erased"); err != nil || string(state) != "empty" {
+		t.Fatal("managed inference was not followed by slot erasure and empty readback")
+	}
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	var records []fakeLlamaTrace
 	for {

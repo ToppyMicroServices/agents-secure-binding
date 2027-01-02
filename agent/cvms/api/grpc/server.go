@@ -66,10 +66,16 @@ func (s *grpcServer) Process(stream cvms.Service_ProcessServer) error {
 			default:
 				req, err := stream.Recv()
 				if err != nil {
-					slog.Error("failed to receive from stream", "address", client.Addr.String(), "error", err)
+					if err != io.EOF {
+						slog.Error("failed to receive from stream", "address", client.Addr.String(), "error", err)
+					}
 					return err
 				}
-				s.incoming <- req
+				select {
+				case s.incoming <- req:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
 		}
 	})
@@ -95,6 +101,11 @@ func (s *grpcServer) Process(stream cvms.Service_ProcessServer) error {
 	})
 
 	err := eg.Wait()
+	// EOF cancels the sibling Run loop via errgroup, but a clean client
+	// half-close must give the sender an OK terminal transport status.
+	if err == io.EOF {
+		err = nil
+	}
 	slog.Info("stream closed", "address", client.Addr.String(), "error", err)
 	return err
 }

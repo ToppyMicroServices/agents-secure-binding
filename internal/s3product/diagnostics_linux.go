@@ -6,8 +6,6 @@ package s3product
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,12 +18,11 @@ import (
 )
 
 type diagnosticEvent struct {
-	Time        time.Time          `json:"time"`
-	Stage       string             `json:"stage"`
-	Code        string             `json:"code"`
-	Correlation string             `json:"correlation,omitempty"`
-	Suppressed  uint64             `json:"suppressed,omitempty"`
-	CLI         *awsiam.CLIFailure `json:"cli,omitempty"`
+	Time       time.Time          `json:"time"`
+	Stage      string             `json:"stage"`
+	Code       string             `json:"code"`
+	Suppressed uint64             `json:"suppressed,omitempty"`
+	CLI        *awsiam.CLIFailure `json:"cli,omitempty"`
 }
 
 // At most 60 events per 30 seconds and 64 queued records. A stalled journal
@@ -62,11 +59,11 @@ func newDiagnostics(out io.Writer) *diagnostics {
 	return d
 }
 
-func (d *diagnostics) emit(stage, code, id string) {
-	d.emitCLI(stage, code, id, nil)
+func (d *diagnostics) emit(stage, code string) {
+	d.emitCLI(stage, code, nil)
 }
 
-func (d *diagnostics) emitCLI(stage, code, id string, cli *awsiam.CLIFailure) {
+func (d *diagnostics) emitCLI(stage, code string, cli *awsiam.CLIFailure) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -81,10 +78,6 @@ func (d *diagnostics) emitCLI(stage, code, id string, cli *awsiam.CLIFailure) {
 		return
 	}
 	event := diagnosticEvent{Time: now, Stage: stage, Code: code, Suppressed: d.suppressed, CLI: cli}
-	if id != "" {
-		hash := sha256.Sum256([]byte(id))
-		event.Correlation = hex.EncodeToString(hash[:16])
-	}
 	select {
 	case d.queue <- event:
 		d.count++
@@ -96,7 +89,7 @@ func (d *diagnostics) emitCLI(stage, code, id string, cli *awsiam.CLIFailure) {
 
 // Write intentionally discards the HTTP server's raw, peer-influenced text.
 func (d *diagnostics) Write(raw []byte) (int, error) {
-	d.emit("transport", "server_error", "")
+	d.emit("transport", "server_error")
 	return len(raw), nil
 }
 
@@ -118,7 +111,12 @@ func (d *diagnostics) executor(next asbbinding.Executor) asbbinding.Executor {
 		result, err := next(ctx, id, request, solution)
 		if err != nil {
 			stage, code := awsiam.Diagnostic(err)
-			d.emitCLI(stage, code, id, awsiam.CLIDiagnostic(err))
+			// Only credential setup precedes S3 dispatch. Never turn a GET
+			// result, an uncertain reply or an opaque error into telemetry,
+			// including the queue's suppression counts.
+			if stage == "identity" || stage == "sts" {
+				d.emitCLI(stage, code, awsiam.CLIDiagnostic(err))
+			}
 		}
 		return result, err
 	}
@@ -132,9 +130,7 @@ type observedStore struct {
 func (s *observedStore) Run(ctx context.Context, id string, cap lp.Capability, key ed25519.PublicKey, mandate lp.Mandate, request lp.Request, now time.Time, effect lp.Effect) (lp.ExecutionRecord, error) {
 	result, err := s.SQLiteStore.Run(ctx, id, cap, key, mandate, request, now, effect)
 	if errors.Is(err, lp.ErrStoreUnavailable) {
-		s.diagnostics.emit("journal", "execution_persistence_failed", id)
-	} else if errors.Is(err, lp.ErrOutcomeUnknown) {
-		s.diagnostics.emit("execution", "outcome_unknown", id)
+		s.diagnostics.emit("journal", "execution_persistence_failed")
 	}
 	return result, err
 }
@@ -142,7 +138,7 @@ func (s *observedStore) Run(ctx context.Context, id string, cap lp.Capability, k
 func (s *observedStore) Use(ctx context.Context, key string, expiry, now time.Time) error {
 	err := s.SQLiteStore.Use(ctx, key, expiry, now)
 	if errors.Is(err, lp.ErrStoreUnavailable) {
-		s.diagnostics.emit("journal", "proof_persistence_failed", "")
+		s.diagnostics.emit("journal", "proof_persistence_failed")
 	}
 	return err
 }

@@ -1,35 +1,27 @@
 #!/bin/sh
+# Copyright (c) 2026 ToppyMicroServices OÜ
+# SPDX-License-Identifier: Apache-2.0
 set -eu
 
-base_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+base_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+case ${1:-core} in
+    core) model=binding_acceptance ;;
+    human) model=human_ingress_acceptance ;;
+    *) echo "usage: $0 [core|human]" >&2; exit 2 ;;
+esac
 
 if command -v proverif >/dev/null 2>&1; then
-  run_proverif() {
-    proverif "$@"
-  }
+    set -- proverif
 elif command -v opam >/dev/null 2>&1; then
-  run_proverif() {
-    opam exec -- proverif "$@"
-  }
+    set -- opam exec -- proverif
 else
-  echo "ProVerif is required (tested with version 2.05)." >&2
-  exit 127
+    echo "ProVerif 2.05 is required." >&2
+    exit 127
 fi
 
-output=$(run_proverif "${base_dir}/binding_acceptance.pv" 2>&1) || {
-  printf '%s\n' "$output" >&2
-  exit 1
+output=$("$@" "$base_dir/$model.pv" 2>&1) || {
+    printf '%s\n' "$output" >&2
+    exit 1
 }
 printf '%s\n' "$output"
-
-results=$(printf '%s\n' "$output" | grep '^RESULT ' || true)
-if [ -z "$results" ]; then
-  echo "No ProVerif RESULT line was produced." >&2
-  exit 1
-fi
-if printf '%s\n' "$results" | grep -Eq \
-  ' is false\.$| cannot be proved\.$'
-then
-  echo "A ProVerif query was not proved." >&2
-  exit 1
-fi
+printf '%s\n' "$output" | sh "$base_dir/check-results.sh" "$model"

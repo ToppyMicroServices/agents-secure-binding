@@ -89,16 +89,15 @@ func (p SoftwareOnlyProfile) Verify(ctx context.Context, req SoftwareOnlyVerifyR
 	if err := ctx.Err(); err != nil {
 		return AcceptedIdentity{}, err
 	}
-	verified, err := verifyIdentity(
-		ctx,
-		p.GrantAuthority,
-		p.BindingAuthority,
-		p.IdentityPolicy,
-		req.GrantJWT,
-		req.SessionBindingJWT,
-		req.ExpectedBinding,
-		now,
-	)
+	check := identityCheck{
+		grantAuthority:   p.GrantAuthority,
+		bindingAuthority: p.BindingAuthority,
+		policy:           p.IdentityPolicy,
+		grantJWT:         req.GrantJWT,
+		bindingJWT:       req.SessionBindingJWT,
+		expectedBinding:  req.ExpectedBinding,
+	}
+	verified, err := check.verify(ctx, now)
 	if err != nil {
 		return AcceptedIdentity{}, err
 	}
@@ -121,7 +120,7 @@ func (p SoftwareOnlyProfile) Verify(ctx context.Context, req SoftwareOnlyVerifyR
 		return AcceptedIdentity{}, fmt.Errorf("commit replay state: %w", err)
 	}
 
-	if err := validateAcceptanceTime(ctx, clock(), verified, p.GrantAuthority.ClockSkew, p.BindingAuthority.ClockSkew); err != nil {
+	if err := check.recheck(ctx, clock, verified); err != nil {
 		return AcceptedIdentity{}, err
 	}
 

@@ -12,6 +12,106 @@ approved set. It does not identify harmful training or prove that an approved
 model will follow safe instructions. Computing a new expected digest from the
 files under test during startup would bypass that approval decision.
 
+## Inference cache boundaries
+
+The optional [session-bound KV profile](SSOT.md#181-optional-session-bound-inference-kv-cache)
+requires control of retained inference state. None of the current ASB
+launchers or external providers has been qualified for that profile.
+Approval of model files alone establishes no cache guarantee.
+
+- [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+  supports explicit mode on the Responses API for models such as GPT-6.2
+  Sol. With no breakpoints, explicit mode avoids prompt cache reads and
+  writes for that request. It cannot erase previous entries. Cache keys,
+  accounting and lifetime settings cannot confirm a session purge. ASB's
+  [public constructor](../pkg/llmruntime/openai.go) still rejects external
+  endpoints. Its internal client uses the chat completions format for
+  local servers.
+- [Claude prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)
+  has provider-specific isolation and refresh rules. A workspace and a
+  refreshable lifetime do not identify one live ASB channel or confirm
+  destruction at its end.
+- [llama.cpp slot erasure](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/README.md#L1357-L1366)
+  uses `POST /slots/{id_slot}?action=erase`. In that version, the
+  [server](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/tools/server/server-context.cpp#L6304-L6330)
+  requires `--slot-save-path` for slot actions. ASB sets a private
+  directory and uses only the erase action. An erased-token count
+  covers one slot. The [C API](https://github.com/ggml-org/llama.cpp/blob/d0a75b311e636c2aee571ba7ef0b555a60370523/include/llama.h#L791-L806)
+  distinguishes sequence removal from clearing the entire memory's data
+  buffers. Never clear a shared context on behalf of one tenant.
+
+These are interface observations as of 21 December 2026. No live provider
+or physical erasure test underlies them. A deployment requiring the profile
+must refuse dispatch when it cannot verify the backend's guarantees.
+
+## Managed llama.cpp slot cleanup
+
+For protected CPU-to-GPU inference on NVIDIA, select
+[`composite.BeginLlama`](composite-attestation.md#connecting-an-application)
+with the [guarded build](../integrations/llama/README.md) and independent
+platform enforcement. The ordinary managed constructors below verify
+slot cleanup only. A device flag does not select SSOT §11.3.
+
+The single-GGUF and GGUF bundle launchers use one exclusive slot per
+private server. They set `--parallel 1 --slots --cache-ram 0 --ctx-checkpoints 0`
+and never enable the disk prompt cache. Startup verifies the slot API over
+the private Unix socket before sending a prompt. A binary without these
+options or responses cannot serve this workflow. Transformers and external
+endpoints receive no slot commands.
+
+The existing `ManagedGGUF.Generate` call scopes the slot to one generation.
+The A2A example uses this path for both agents. In particular, Agent B can
+outlive the TLS connection. ASB erases the slot before returning the text,
+even if the channel stays open. No cached prefix passes to a second request.
+Concurrent admissions to an occupied server fail. Use separate managed
+instances for concurrent work.
+
+For explicit control, a trusted local application can call
+[`managed.BeginKVSession(sessionCtx)`](../pkg/llmruntime/kv_session.go)
+after its ASB checks, with a context cancelled at the end of the accepted
+session. Keep the returned object local to that owner. It supports one
+`session.Generate(ctx, request)`. Call `session.Purge(ctx)` for manual
+erasure or `session.Close()` for normal termination. Either ends admission.
+Cancellation of the session context also starts cleanup. Check the returned
+error from `Close` to wait for confirmation, including after cancellation.
+A cancelled purge waiter leaves cleanup running. No remote peer can select
+a slot or request a purge through the v1 wire protocol.
+
+ASB fences the lease, drains or cancels work and suppresses late output.
+For a completed generation it checks the idle slot's token count, sends
+`POST /slots/0?action=erase`, verifies the exact slot and erased count,
+then reads `GET /slots` again. The only slot must be idle with
+`n_prompt_tokens` equal to zero. A never-used slot can omit the count and
+task ID together. Startup exercises the same erase and readback.
+
+On `llmruntime.ErrKVUnconfirmed`, withhold the result. A failed readback
+can be retried with `Purge` on the same session. An ambiguous generation
+or erase delivery prevents reuse of the server. Close that runtime and
+investigate the unconfirmed cleanup before replacing it. A stale session
+cannot clear a later owner's slot.
+
+Confirmation concerns llama.cpp's logical prompt state. It assumes the
+pinned server and host report truthfully. It cannot establish physical
+zeroization, crash recovery or destruction of every copy under SSOT §18.1.
+
+### Local slot test
+
+The loopback workflow tests use a mock server. To exercise a real CPU
+server, use the llama.cpp revision linked above, a self-contained pinned
+binary, and Python with NumPy and the dependencies of its `gguf-py`
+package. The [fixture generator](../scripts/make-llama-slot-fixture.py)
+creates a one-block GGUF with a deterministic two-token completion.
+Set `ASB_TEST_LLAMA_SERVER` to the absolute executable path and
+`ASB_TEST_LLAMA_SERVER_SHA256` to its trusted `sha256:` digest.
+
+```sh
+out=$(mktemp -d)
+PYTHONPATH="$LLAMA_CPP/gguf-py" python3 -B scripts/make-llama-slot-fixture.py "$out/model"
+export ASB_TEST_LLAMA_GGUF="$out/model/tiny.gguf"
+export ASB_TEST_LLAMA_GGUF_SHA256=sha256:bb541631ae5f46244c831f948e0fc026660a20936a13acee3bce358bccdd4bc4
+go test -race -count=1 -v ./pkg/llmruntime -run '^TestManagedLlamaSlotIntegration$'
+```
+
 ## Files and manifest
 
 Stage regular files under fixed `model/` and optional `adapter/` directories:

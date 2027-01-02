@@ -242,6 +242,24 @@ func validateTargetV2(expected, observed TargetV2) error {
 	return nil
 }
 
+// ForRequestedAuthorization narrows a local D7 ceiling to this request.
+// Every dimension constrained by policy must be present. The subsequent
+// assertion validation checks this same request against the signed grant.
+func (p PolicyV2) ForRequestedAuthorization(requested AuthorizationV2) (PolicyV2, error) {
+	allowed := p.ExpectedAuthorization
+	if !p.Require.D7 || allowed.CapabilityRef != requested.CapabilityRef || allowed.OntologyID != requested.OntologyID ||
+		(len(allowed.Scopes) > 0 && len(requested.Scopes) == 0) ||
+		(len(allowed.Resources) > 0 && len(requested.Resources) == 0) ||
+		(len(allowed.AuthorizationDetails) > 0 && len(requested.AuthorizationDetails) == 0) {
+		return PolicyV2{}, validationError(LayerD7, FieldAll, ErrMismatch)
+	}
+	if err := validateAuthorizationV2(requested, allowed, SetModeContainsAll); err != nil {
+		return PolicyV2{}, err
+	}
+	p.ExpectedAuthorization = requested
+	return p, nil
+}
+
 func validateAuthorizationV2(expected, observed AuthorizationV2, setMode SetMode) error {
 	var errs ValidationErrors
 	hasExpected := false

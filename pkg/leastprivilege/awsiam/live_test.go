@@ -94,7 +94,7 @@ func TestLiveS3Profile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	temporary, err := executor.assume(ctx, "live-gate:denied", policy)
+	temporary, err := executor.assume(ctx, policy)
 	if err != nil {
 		t.Fatal(err)
 	}

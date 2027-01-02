@@ -1,0 +1,198 @@
+/* Copyright (c) 2026 ToppyMicroServices OÜ
+ * SPDX-License-Identifier: Apache-2.0
+ */
+theory ASB_Session_KV
+begin
+
+builtins: signing
+
+/* scope is <channel, session, backend, partition>. The trusted bindings
+ * atom stands for the identity, authority, policy and runtime inputs in KV-02.
+ * target is <scope, generation, exact prefix and model-input context>.
+ */
+rule Configure_Backend:
+  [ Fr(~b), Fr(~sk), Fr(~bindings) ]
+  -->
+  [ !Backend(~b, ~sk), !TrustedBackend(~b, pk(~sk), ~bindings),
+    Out(<~b, pk(~sk)>) ]
+
+rule Open_Session:
+  let partition = <'asb-session-kv-partition', ~s, b, bindings>
+      scope = <~c, ~s, b, partition>
+  in
+  [ !TrustedBackend(b, bk, bindings), Fr(~c), Fr(~s), Fr(~g) ]
+  --[ Opened(scope) ]->
+  [ !Session(scope, ~g), Empty(scope, ~g), Out(~c) ]
+
+/* These decisions abstract successful Section 12 checks for the exact
+ * current action, including a fresh challenge and confirmed reservation.
+ * The purge decision represents an authorized controller and can represent
+ * an already accepted remote action. c is a synthetic public channel label.
+ * The public work messages contain placeholders for request context and the
+ * challenge, and convey no permit. The exact target remains verifier-local.
+ */
+rule Authorize_Fill:
+  let scope = <c, s, b, partition>
+      target = <scope, g, $prefix>
+  in
+  [ !Session(scope, g), Fr(~n) ]
+  --[ Authorized('fill', target, $request, ~n) ]->
+  [ Permit('fill', target, $request, ~n), Out(<'fill', c, $request, ~n>) ]
+
+rule Authorize_Reuse:
+  let scope = <c, s, b, partition>
+      target = <scope, g, $prefix>
+  in
+  [ !Session(scope, g), Fr(~n) ]
+  --[ Authorized('reuse', target, $request, ~n) ]->
+  [ Permit('reuse', target, $request, ~n), Out(<'reuse', c, $request, ~n>) ]
+
+rule Authorize_Purge:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+  in
+  [ !Allocated(target), Fr(~n) ]
+  --[ Authorized('purge', target, $request, ~n) ]->
+  [ Permit('purge', target, $request, ~n), Out(<'purge', c, $request, ~n>) ]
+
+rule Begin_Fill:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+  in
+  [ Empty(scope, g), Permit('fill', target, request, n), In(<'fill', c, request, n>) ]
+  --[ Applied('fill', target, request, n), GenerationUsed(target) ]->
+  [ Entry('filling', target), !Allocated(target), FillWork(target, request, n) ]
+
+rule Publish_Fill:
+  [ Entry('filling', target), FillWork(target, request, n) ]
+  --[ FillPublished(target, request, n), GenerationUsed(target) ]->
+  [ Entry('ready', target) ]
+
+rule Begin_Reuse:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+  in
+  [ Entry('ready', target), Permit('reuse', target, request, n), In(<'reuse', c, request, n>) ]
+  --[ Applied('reuse', target, request, n), GenerationUsed(target) ]->
+  [ Entry('reusing', target), ReuseWork(target, request, n) ]
+
+rule Release_Reuse:
+  [ Entry('reusing', target), ReuseWork(target, request, n) ]
+  --[ ReuseReleased(target, request, n), GenerationUsed(target) ]->
+  [ Entry('spent', target) ]
+
+/* The single generation slot serializes fence with access and release.
+ * Fence and purge close the represented slot before backend cleanup.
+ */
+rule Fence_Entry:
+  [ Entry(phase, target), Fr(~cleanup) ]
+  --[ Fenced(target), CleanupStarted('fence', target, ~cleanup) ]->
+  [ Pending('fence', target, ~cleanup), BackendCleanup('fence', target, ~cleanup) ]
+
+rule Begin_Purge:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+  in
+  [ Entry(phase, target), Permit('purge', target, request, n), In(<'purge', c, request, n>) ]
+  --[ Applied('purge', target, request, n), Fenced(target),
+      CleanupStarted('purge', target, n) ]->
+  [ Pending('purge', target, n), BackendCleanup('purge', target, n) ]
+
+/* Trusted backend event for worker quiescence and destruction of all copies.
+ * The persistent result permits duplicate or delayed signed acknowledgements.
+ * The controller checks a signature over its pending record and original key.
+ */
+rule Destroy:
+  [ BackendCleanup(kind, target, id) ]
+  --[ Destroyed(kind, target, id) ]->
+  [ !Completed(kind, target, id) ]
+
+rule Sign_Completion:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+      message = <'asb-session-kv-completion', kind, target, id>
+  in
+  [ !Backend(b, sk), !Completed(kind, target, id) ]
+  --[ CompletionSigned(kind, target, id) ]->
+  [ Out(sign(message, sk)) ]
+
+rule Confirm_Destruction:
+  let scope = <c, s, b, partition>
+      target = <scope, g, prefix>
+      message = <'asb-session-kv-completion', kind, target, id>
+  in
+  [ !TrustedBackend(b, bk, bindings), Pending(kind, target, id), In(sig) ]
+  --[ Eq(verify(sig, message, bk), true), Confirmed(kind, target, id) ]->
+  [ ]
+
+restriction equality:
+  "All x y #i. Eq(x,y)@i ==> x = y"
+
+lemma application_has_exact_authorization:
+  "All action target request n #i. Applied(action,target,request,n)@i ==>
+    (Ex #j. Authorized(action,target,request,n)@j & #j < #i)"
+
+lemma authorization_is_one_shot:
+  "All a1 a2 t1 t2 r1 r2 n #i #j.
+    Applied(a1,t1,r1,n)@i & Applied(a2,t2,r2,n)@j ==> #i = #j"
+
+lemma fill_publication_has_exact_admission:
+  "All target request n #i. FillPublished(target,request,n)@i ==>
+    (Ex #j. Applied('fill',target,request,n)@j & #j < #i)"
+
+lemma reuse_access_has_exact_fill:
+  "All target request n #i. Applied('reuse',target,request,n)@i ==>
+    (Ex fill_request fill_nonce #j. FillPublished(target,fill_request,fill_nonce)@j &
+      #j < #i & not (fill_nonce = n))"
+
+lemma reuse_release_has_exact_admission:
+  "All target request n #i. ReuseReleased(target,request,n)@i ==>
+    (Ex #j. Applied('reuse',target,request,n)@j & #j < #i)"
+
+lemma no_access_or_release_after_fence:
+  "All target #i #j. Fenced(target)@i & GenerationUsed(target)@j ==>
+    not (#i < #j)"
+
+lemma purge_closes_session:
+  "All scope g1 g2 p1 p2 id action request n #i #j.
+    CleanupStarted('purge',<scope,g1,p1>,id)@i & Applied(action,<scope,g2,p2>,request,n)@j ==>
+    not (#i < #j)"
+
+lemma confirmation_has_exact_destruction:
+  "All kind target id #i. Confirmed(kind,target,id)@i ==>
+    (Ex #j #k #l. CleanupStarted(kind,target,id)@j &
+      Destroyed(kind,target,id)@k & CompletionSigned(kind,target,id)@l &
+      #j < #k & #k < #l & #l < #i)"
+
+lemma completion_is_one_shot:
+  "All kind target id #i #j.
+    Confirmed(kind,target,id)@i & Confirmed(kind,target,id)@j ==> #i = #j"
+
+lemma fill_and_distinct_reuse: exists-trace
+  "Ex scope g prefix other r1 r2 r3 n1 n2 n3 #i #j #k.
+    FillPublished(<scope,g,prefix>,r1,n1)@i &
+    Authorized('reuse',<scope,g,other>,r2,n2)@j &
+    ReuseReleased(<scope,g,prefix>,r3,n3)@k &
+    #i < #j & #j < #k & not (prefix = other) & not (r1 = r3) & not (n1 = n3)"
+
+lemma authorized_purge_completes: exists-trace
+  "Ex target r1 r2 r3 n1 n2 n3 #i #j #k #l #m #o #w.
+    FillPublished(target,r1,n1)@i & Applied('reuse',target,r3,n3)@w &
+    Authorized('purge',target,r2,n2)@j &
+    CleanupStarted('purge',target,n2)@k & Destroyed('purge',target,n2)@l &
+    CompletionSigned('purge',target,n2)@m & Confirmed('purge',target,n2)@o &
+    #i < #w & #w < #j & #j < #k & #k < #l & #l < #m & #m < #o &
+    not (Ex #p. ReuseReleased(target,r3,n3)@p)"
+
+lemma purge_fences_unpublished_fill: exists-trace
+  "Ex target r1 n1 n2 #i #j.
+    Applied('fill',target,r1,n1)@i & CleanupStarted('purge',target,n2)@j & #i < #j &
+    not (Ex #k. FillPublished(target,r1,n1)@k)"
+
+lemma fresh_channels_and_generations: exists-trace
+  "Ex c1 c2 s1 s2 b bindings g1 g2 prefix r1 r2 n1 n2 #i #j.
+    FillPublished(<<c1,s1,b,<'asb-session-kv-partition',s1,b,bindings>>,g1,prefix>,r1,n1)@i &
+    FillPublished(<<c2,s2,b,<'asb-session-kv-partition',s2,b,bindings>>,g2,prefix>,r2,n2)@j &
+    #i < #j & not (c1 = c2) & not (s1 = s2) & not (g1 = g2)"
+
+end

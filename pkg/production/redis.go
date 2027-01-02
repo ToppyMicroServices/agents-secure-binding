@@ -65,9 +65,11 @@ func (s RedisSetNXStore) SetNX(ctx context.Context, key string, ttl time.Duratio
 
 	digest := sha256.Sum256([]byte(key))
 	redisKey := s.KeyPrefix + hex.EncodeToString(digest[:])
+	// PX takes whole milliseconds. Never shorten the retention window,
+	// even when adding a millisecond to ttl would overflow time.Duration.
 	millis := ttl.Milliseconds()
-	if millis < 1 {
-		millis = 1
+	if ttl%time.Millisecond != 0 {
+		millis++
 	}
 	command := []string{"SET", redisKey, "1", "NX", "PX", strconv.FormatInt(millis, 10)}
 	if err := writeRESPArray(conn, command); err != nil {

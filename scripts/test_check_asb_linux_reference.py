@@ -4,6 +4,8 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,6 +76,7 @@ class ReferenceEvidenceTest(unittest.TestCase):
         sha = hashlib.sha256(binary).hexdigest()
         (directory / "asb-s3").write_bytes(binary)
         (directory / "source-commit.txt").write_text("a" * 40 + "\n")
+        (directory / "vcs.txt").write_text("vcs.revision=" + "a" * 40 + "\nvcs.modified=false\n")
         (directory / "binary.sha256").write_text(sha + "  evidence/asb-s3\n")
         events = [
             *[{"Action": "pass", "Package": package, "Test": test}
@@ -84,10 +87,14 @@ class ReferenceEvidenceTest(unittest.TestCase):
         for name, tests in REFERENCE.OFFLINE_TESTS.items():
             text = "".join(f"--- PASS: {test} (0.01s)\n" for test in tests)
             if name == "qa-systemd.txt":
+                text += ("O09 namespaced journal matched both expected events\n"
+                         "O09 namespaced journal matched both retained outcomes\n"
+                         "O09 distinct invocations matched both complete journal envelopes\n")
                 text += ("systemd_runtime_identity main_pid=123 uid=987 no_new_privileges=true "
                          "effective_capabilities_zero=true executable_sha256=" + sha + "\n")
             (directory / name).write_text(text)
-        required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "core:no_failure"}
+        required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "binary_vcs",
+                           "core:no_failure", "systemd:journal"}
         required_checks.update(name + ":no_failure" for name in REFERENCE.OFFLINE_TESTS)
         required_checks.update(test for tests in REFERENCE.OFFLINE_TESTS.values() for test in tests)
         required_checks.update(test for tests in REFERENCE.CORE_TESTS.values() for test in tests)
@@ -126,6 +133,10 @@ class ReferenceEvidenceTest(unittest.TestCase):
             original = (directory / "qa-systemd.txt").read_text()
             for old, new in [("uid=987", "uid=0"), ("main_pid=123", "main_pid=0"),
                              ("no_new_privileges=true", "no_new_privileges=false"),
+                             ("O09 namespaced journal matched both expected events", ""),
+                             ("O09 distinct invocations matched both complete journal envelopes", ""),
+                             ("O09 namespaced journal matched both retained outcomes",
+                              "O09 namespaced journal matched both retained outcomes\n" * 2),
                              ("--- PASS:", "--- SKIP:"),
                              ("executable_sha256=", "unmeasured_hash=")]:
                 (directory / "qa-systemd.txt").write_text(original.replace(old, new))
@@ -137,6 +148,83 @@ class ReferenceEvidenceTest(unittest.TestCase):
             (directory / "qa-systemd.txt").write_text(original + "changed")
             with self.assertRaises(ValueError):
                 REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+
+    def test_offline_rejects_incomplete_or_changed_binary_stamp(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = self.offline_fixture(directory)
+            stamp = directory / "vcs.txt"
+            valid = stamp.read_text()
+            for text in ["", valid.replace("false", "true"), valid.replace("a" * 40, "b" * 40),
+                         "vcs.modified=false\n", valid + "vcs.modified=true\n"]:
+                stamp.write_text(text)
+                self.write_report(directory, report)
+                with self.subTest(stamp=text), self.assertRaises(ValueError):
+                    REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+
+    def test_offline_requires_independent_effect_and_diagnostic_observations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = self.offline_fixture(directory)
+            for path, missing in [("tests.jsonl", "TestO08AdmissionAtEffectBoundary/lost_reply"),
+                                  ("tests.jsonl", "TestO08AdmissionAtEffectBoundary/lost_refusal"),
+                                  ("tests.jsonl", "TestO09RecoveryProcess/lost_commit|lost_refusal"),
+                                  ("tests.jsonl", "TestO09RecoveryProcess/success|lost_commit"),
+                                  ("tests.jsonl", "TestO09ProcessControls/skipped"),
+                                  ("tests.jsonl", "TestO09RecoveryLogControls/derived_label"),
+                                  ("tests.jsonl", "TestO09DecisionPersistence/close"),
+                                  ("tests.jsonl", "TestJournalCaptureReasons/read_before_wait"),
+                                  ("tests.jsonl", "TestO09EnvelopeControls/size_boundary"),
+                                  ("tests.jsonl", "TestO09SuppressionUnderPressure/FAILED"),
+                                  ("tests.jsonl", "TestO09AuthorizedServeDiagnostics/UNKNOWN"),
+                                  ("tests.jsonl", "TestO09OutboundProjection"),
+                                  ("qa-product.txt", "TestOfflineProductO09Diagnostics")]:
+                original = (directory / path).read_text()
+                self.assertIn(missing, original)
+                (directory / path).write_text(original.replace(missing, "other"))
+                self.write_report(directory, report)
+                with self.subTest(missing=missing), self.assertRaises(ValueError):
+                    REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+                (directory / path).write_text(original)
+
+    def test_summary_and_raw_checks_reject_missing_skipped_or_duplicate_observations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            report = self.offline_fixture(directory)
+            summary = Path(__file__).with_name("s3-qa-evidence.py")
+
+            def run_summary():
+                return subprocess.run([sys.executable, "-B", summary, directory], check=False,
+                                      capture_output=True, env={**os.environ, "ASB_QA_PRIOR_STATUS": "success"})
+
+            tests = directory / "tests.jsonl"
+            events = [json.loads(line) for line in tests.read_text().splitlines()]
+            pair = next(e for e in events if e.get("Test") == "TestO09RecoveryProcess/lost_commit|lost_refusal")
+            # A second invocation of the package for the tagged fixture is expected.
+            events.append({"Package": REFERENCE.MODULE + "internal/s3product", "Action": "pass"})
+            tests.write_text("\n".join(map(json.dumps, events)) + "\n")
+            self.assertEqual(run_summary().returncode, 0)
+            REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+            journal = directory / "qa-systemd.txt"
+            marker = REFERENCE.JOURNAL_MARKERS[-1]
+            for path, text in [
+                (tests, tests.read_text() + json.dumps(pair)),
+                (tests, tests.read_text() + json.dumps({**pair, "Action": "skip"})),
+                (tests, tests.read_text().replace(pair["Test"], "other")),
+                (journal, journal.read_text().replace(marker, "")),
+                (journal, journal.read_text() + marker + "\n"),
+                (journal, journal.read_text() + "--- SKIP: TestOfflineSystemdLifecycle (0.01s)\n"),
+            ]:
+                original = path.read_text()
+                path.write_text(text)
+                result = run_summary()
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(json.loads(result.stdout)["status"], "failed_or_incomplete")
+                # An all-green summary with matching file hashes cannot replace raw observations.
+                self.write_report(directory, report)
+                with self.assertRaises(REFERENCE.EvidenceError):
+                    REFERENCE.validate_offline(directory, "a" * 40, directory / "asb-s3")
+                path.write_text(original)
 
     def test_manifest_rejects_parent_paths_and_symlinks(self):
         with tempfile.TemporaryDirectory() as temporary:

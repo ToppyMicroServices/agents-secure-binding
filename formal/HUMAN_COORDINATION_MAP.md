@@ -2,8 +2,8 @@
 
 This map links the Human Coordination models to protocol requirements and Go
 surfaces. It is review traceability, not a machine-checked refinement proof.
-The TLA+ models are target contracts for production adapters that do not yet
-exist in this repository.
+The TLA+ models are target contracts. This map distinguishes the in-memory
+examples from the experimental single-host adapters.
 
 ## ProVerif Human ingress
 
@@ -24,6 +24,24 @@ These requirement links are aspect-level where stated. The model does not
 cover certificate validation, expiry, HTTP methods, one-execute-attempt state,
 or endpoint reachability.
 
+## Tamarin and TLA+ Human, routing gateway and delegation
+
+[Routed Human delegation](tamarin/README.md#routed-human-delegation) checks
+that a recorded delegation has matching grant, Actor and router evidence
+and an exact independent permit. Transport supplies the authenticated hop
+pairing. This symbolic theory fixes two candidate scopes and one permitted
+scope. The current runtime does not combine the two hops.
+
+[CoordinationChain](tla/CoordinationChain.md) composes the two authenticated
+hops with Human attribution, constrained delegation, durable recording and
+authorized recovery. ASB-HC-CORE-001, ASB-HC-CORE-003 and ASB-HC-CORE-005
+supply the role and delegation requirements. The
+[SQLite test](../pkg/taskcoord/asbbinding/delegation_chain_test.go) observes
+a Human-facing gateway through the committed outbox. A separate routing
+gateway, atomic reservations for both hops, and the semantics of delegated
+rights are extra assumptions in the model. Neither the local tests nor the
+symbolic Human ingress queries establish this complete composition in Go.
+
 ## TLA+ Human ingress commit and retry
 
 `tla/HumanIngressCommitRetry.tla` starts after proof verification. It keeps the
@@ -36,10 +54,20 @@ rejection, and evidence-gated reconciliation.
 | Model invariant | Requirement mapping | Go surface and current boundary |
 | --- | --- | --- |
 | `StateShapeInvariant`, `ConflictIsolationInvariant` | `ASB-HC-CORE-009`; `ASB-HC-HTTP-008` | `operationjournal.Reservation` and `Store.Lookup` use the exact operation ID and request digest; `ErrConflict` rejects changed data. Human ingress does not currently compose this journal with TaskCoord mutation. |
-| `ProofOneShotInvariant` | `ASB-HC-CORE-003`; `ASB-HC-PROD-003` | `operationjournal.AcceptanceStore.ReserveAcceptance` is the replay-plus-operation target boundary and consumes a fresh replay key even when returning an existing exact record. The model's `ObserveExactRetry` mirrors that behavior for accepted, running, indeterminate, succeeded, and failed records. `pkg/taskcoord/asbbinding.Ingress` instead consumes replay before its separate TaskCoord Store commit, so no atomic refinement is claimed. |
+| `ProofOneShotInvariant` | `ASB-HC-CORE-003`, `ASB-HC-PROD-003` | `ObserveExactRetry` consumes a fresh proof even for an existing exact record, like `operationjournal.AcceptanceStore.ReserveAcceptance`. The durable Human API separates recovery and execution as described below. |
 | `NoDoubleEffectInvariant` | `ASB-HC-CORE-009`; `ASB-HC-PROD-008` | The model writes durable `RUNNING` before a separate effect action and explores crashes before, during, and after that action. `effectCalls` and `effectApplied` are ghost histories and never enable an implementation action. A production transaction/outcome adapter remains required. |
-| `UnknownOutcomePreservedInvariant`, `NoBlindRetryInvariant` | `ASB-HC-HTTP-007`; `ASB-HC-PROD-008` | `operationjournal.StateIndeterminate` and package documentation require recovery before retry. The model snapshots call history on entry to recovery and checks that it cannot advance. Human ingress has the public unknown-outcome vocabulary, but no integrated durable outcome reconciler. |
+| `UnknownOutcomePreservedInvariant`, `NoBlindRetryInvariant` | `ASB-HC-HTTP-007`, `ASB-HC-PROD-008` | The model snapshots call history on entry to recovery and checks that it cannot advance. Retrieving a stored Human response does not reconcile an external effect. |
 | `OutcomeConsistencyInvariant`, `ReconciliationInvariant` | `ASB-HC-HTTP-007`; `ASB-HC-PROD-008` | An environment observation converts external truth into trusted evidence; reconciliation actions read only that evidence. The model does not define a network reconciliation endpoint, evidence authenticator, or result-sealing implementation. |
+
+With [HumanTransactionStore](../pkg/taskcoord/asbbinding/durable.go),
+[executeDurable](../pkg/taskcoord/asbbinding/ingress.go) and the
+[SQLite implementation](../pkg/taskcoord/sqlitestore/human.go) place replay,
+mutation, outbox and the first response in a local transaction. Final expiry
+before the callback returns rolls it back. Re-execution of a committed event
+conflicts. `OPERATION_RECOVER` requires new authentication and checks the same
+Participant, Actor and digest before returning the recorded bytes. The
+nontransactional path has separate commits. Neither path models the entire
+worker lifecycle. See the [restart and reconciliation tests](../pkg/taskcoord/sqlitestore/store_test.go).
 
 `pkg/taskcoord/actionbinding.Store.CommitAcceptance` is a separate atomic
 TaskCoord-to-Action acceptance contract and implements exact-attempt canonical
@@ -58,8 +86,8 @@ model starts after that queue decision.
 | Model invariant | Requirement mapping | Go surface and current boundary |
 | --- | --- | --- |
 | `ReservationInvariant`, `GrantRevocationInvariant`, `CanceledMeansNoCallbackInvariant` | `ASB-HC-RLY-004` | `humanrelay.Store.CommitAuthorizedDispatch` requires serialization with reachability revocation and a `DISPATCHING` commit before callback. The model keys revocation by grant and blocks it only while the live Worker holds that grant's callback boundary. `MemoryStore` provides only in-process reference behavior. |
-| `ProviderHistoryInvariant`, `NoBlindRetryInvariant` | `ASB-HC-RLY-005`; serialization aspect of `ASB-HC-PROD-005` | `humanrelay.Worker.Dispatch` delegates the whole boundary to the Store. Worker phase, not ghost provider history, permits the first callback; every pre-call, in-call, and post-return crash path enters recovery and cannot call again. The model does not verify a real provider's idempotency. Cross-process fencing and durable outbox state are not implemented here. |
-| `UnknownOutcomePreservedInvariant`, `NoBlindRetryInvariant` | `ASB-HC-RLY-005`; `ASB-HC-PROD-008` | A dispatcher error or crash after `DISPATCHING` leaves the receipt unresolved, and the reference Worker does not call again. There is no production provider-reconciliation adapter. |
+| `ProviderHistoryInvariant`, `NoBlindRetryInvariant` | `ASB-HC-RLY-005`, serialization aspect of `ASB-HC-PROD-005` | `Worker.Dispatch` delegates to the Store. The [Linux file store](../pkg/humanrelay/file_store_linux.go) persists `DISPATCHING` before calling a provider. Its single-host locking and restart tests do not establish multi-host fencing. |
+| `UnknownOutcomePreservedInvariant`, `NoBlindRetryInvariant` | `ASB-HC-RLY-005`, `ASB-HC-PROD-008` | The [reconciler](../pkg/humanrelay/reconcile.go) can record a trusted matching acknowledgement. Missing history leaves dispatch unresolved. [SQLite and relay tests](../pkg/taskcoord/sqlitestore/relay_integration_linux_test.go) use a synthetic provider to observe callback count across restarts. |
 | `AcknowledgementInvariant`, `RejectedAcknowledgementInvariant`, `ReconciliationInvariant` | `ASB-HC-RLY-005`; `ASB-HC-PROD-008` | With two intent identities, the model rejects an acknowledgement naming a different intent. Environment observations must match ghost provider truth before reconciliation may consume them. `ASB-HC-RLY-007` remains a semantic non-inference obligation: the model does not assert Human receipt, approval, Action completion, or TaskCoord lifecycle mutation. |
 
 The model leaves a reconciled `NO_EFFECT` intent in `DISPATCHING`. The current
@@ -101,11 +129,16 @@ repository's tests and deployment qualification remain separate evidence.
 
 ```sh
 sh formal/proverif/run_human_ingress.sh
+formal/tamarin/run.sh
 
 TLA2TOOLS_JAR=/path/to/verified/tla2tools.jar \
   JAVA_BIN=/path/to/java \
   sh formal/tla/run_human.sh
+TLA2TOOLS_JAR=/path/to/verified/tla2tools.jar sh formal/tla/run_boundaries.sh
 ```
 
-See `proverif/HUMAN_INGRESS_RESULTS.md` and `tla/HUMAN_RESULTS.md` for the
-recorded toolchains, finite bounds, state counts, and results.
+See the [ingress](proverif/HUMAN_INGRESS_RESULTS.md),
+[ingress and relay state machines](tla/HUMAN_RESULTS.md),
+[two-hop provenance](tamarin/README.md#routed-human-delegation) and
+[delegation](tla/CoordinationChain.md) results for the corresponding
+toolchains and assumptions.

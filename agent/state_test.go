@@ -6,6 +6,7 @@ import (
 	"context"
 	sync "sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/agent/statemachine"
@@ -103,27 +104,21 @@ func TestSetAction(t *testing.T) {
 }
 
 func TestInvalidTransition(t *testing.T) {
-	sm := statemachine.NewStateMachine(State1)
-	sm.AddTransition(statemachine.Transition{From: State1, Event: Event1, To: State2})
-
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-
-	errChan := make(chan error)
-	go func() {
-		errChan <- sm.Start(ctx)
-	}()
-
-	sm.SendEvent(Event2)
-
-	select {
-	case err := <-errChan:
-		if err == nil {
-			t.Errorf("Expected invalid transition error, got: %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		sm := statemachine.NewStateMachine(State1)
+		sm.AddTransition(statemachine.Transition{From: State1, Event: Event1, To: State2})
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		errChan := make(chan error, 1)
+		go func() { errChan <- sm.Start(ctx) }()
+		// This constructor uses a nonblocking send. Establish a waiting
+		// receiver and require the transition error, never a timeout.
+		synctest.Wait()
+		sm.SendEvent(Event2)
+		if err := <-errChan; err == nil || err.Error() != "invalid transition: State1 -> Event2" {
+			t.Errorf("expected invalid transition, got %v", err)
 		}
-	case <-time.After(150 * time.Millisecond):
-		t.Error("Timeout waiting for invalid transition error")
-	}
+	})
 }
 
 func TestMultipleTransitions(t *testing.T) {

@@ -5,6 +5,7 @@ package awsiam
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +57,72 @@ func fakeExecutor(t *testing.T) (*Executor, lp.Solution, lp.Request, string) {
 
 func goodResponse() *http.Response {
 	return &http.Response{StatusCode: http.StatusPartialContent, Header: http.Header{"Etag": []string{testETag}, "Content-Range": []string{"bytes 0-3/10"}}, ContentLength: 4, Body: io.NopCloser(strings.NewReader("data"))}
+}
+
+// Capture the process arguments and the application-level HTTP request before
+// any network I/O. Only a fresh, opaque session name may vary for these
+// otherwise identical inputs. The fake CLI returns the same dummy identity.
+func TestO09OutboundProjection(t *testing.T) {
+	e, solution, request, cli := fakeExecutor(t)
+	now := time.Now().UTC()
+	e.clock = func() time.Time { return now }
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	var headers http.Header
+	var arguments []string
+	seen := make(map[string]bool)
+	namePattern := regexp.MustCompile("^asb-[0-9a-f]{32}$")
+	calls := 0
+	e.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		if req.Method != http.MethodGet || req.URL.String() != "https://asb-test-bucket.s3.eu-west-1.amazonaws.com/read.txt" ||
+			req.Body != nil || req.ContentLength != 0 || len(req.Header) != 7 || len(req.Trailer) != 0 {
+			t.Fatal("unexpected outbound request shape")
+		}
+		for _, name := range []string{"If-Match", "Range", "X-Amz-Expected-Bucket-Owner", "X-Amz-Content-Sha256", "X-Amz-Date", "X-Amz-Security-Token", "Authorization"} {
+			if len(req.Header.Values(name)) != 1 || req.Header.Get(name) == "" {
+				t.Fatal("missing or duplicated request field", name)
+			}
+		}
+		if headers != nil && !reflect.DeepEqual(headers, req.Header) {
+			t.Fatal("prior result or operation changed the outbound headers")
+		}
+		headers = req.Header.Clone()
+		if calls == 2 {
+			return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+		}
+		return goodResponse(), nil
+	})
+	for i, id := range []string{"operation:one", "operation:one", "operation:two"} {
+		result, err := e.Execute(ctx, id, request, solution)
+		want := lp.ExecutionSucceeded
+		if i == 1 {
+			want = lp.ExecutionFailed
+		}
+		if err != nil || result.State != want || result.EvidenceDigest == "" || calls != i+1 {
+			t.Fatal("synthetic response not observed", err)
+		}
+		raw, err := os.ReadFile(cli + ".args")
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+		pos := slices.Index(args, "--role-session-name")
+		if pos < 0 || pos+1 >= len(args) || slices.Contains(args[pos+1:], "--role-session-name") {
+			t.Fatal("expected one session name")
+		}
+		name := args[pos+1]
+		old := sha256.Sum256([]byte(id))
+		if !namePattern.MatchString(name) || name == fmt.Sprintf("asb-%x", old[:16]) || seen[name] || strings.Contains(string(raw), id) {
+			t.Fatal("session is linkable to the operation or was reused")
+		}
+		seen[name] = true
+		args[pos+1] = ""
+		if arguments != nil && !slices.Equal(args, arguments) {
+			t.Fatal("other CLI arguments varied by operation or prior result")
+		}
+		arguments = args
+	}
 }
 
 func TestExecutorCredentialIsolationAndExactGet(t *testing.T) {

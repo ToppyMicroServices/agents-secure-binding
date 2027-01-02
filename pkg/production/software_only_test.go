@@ -28,7 +28,7 @@ func TestSoftwareOnlyProfileVerifyAcceptsWithoutAttestation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify() error = %v", err)
 	}
-	if accepted.Agent != "change-agent-01" || accepted.TaskID != "change-0001" {
+	if accepted.Agent != testChangeAgent || accepted.TaskID != "change-0001" {
 		t.Fatalf("Verify() accepted = %+v", accepted)
 	}
 	if !accepted.AttestationExpiresAt.IsZero() {

@@ -5,8 +5,14 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import sys
 from pathlib import Path
+
+
+# The summary and the later raw-evidence check use the same required cases.
+# Only load the sibling script from the source tree, never the evidence directory.
+REFERENCE = runpy.run_path(str(Path(__file__).with_name("check-asb-linux-reference.py")))
 
 
 def digest(path):
@@ -16,51 +22,31 @@ def digest(path):
 
 def main():
     directory = Path(sys.argv[1] if len(sys.argv) > 1 else "evidence")
-    required = {
-        "qa-product.txt": [
-            "TestOfflineProductActiveStopAndCrash",
-            "TestOfflineProductResourceQualification",
-            "TestOfflineProductMaximumConfiguration",
-            "TestOfflineProductRestoreSignal",
-            "TestOfflineProductIdentityRotation",
-        ],
-        "qa-systemd.txt": ["TestOfflineSystemdLifecycle"],
-        "qa-boot.txt": ["TestOfflineSystemdBoot"],
-        "qa-capacity.txt": ["TestSQLiteHistoryMonitoringAndBackupQualification"],
-        "qa-full.txt": ["TestSQLiteFilesystemFullRecovery"],
-    }
     checks = {"workflow_prior_steps": os.environ.get("ASB_QA_PRIOR_STATUS") == "success"}
-    for name, tests in required.items():
+    for name, tests in REFERENCE["OFFLINE_TESTS"].items():
         path = directory / name
         text = path.read_text() if path.is_file() else ""
         for test in tests:
-            checks[test] = bool(re.search(r"^--- PASS: " + test + r" \(", text, re.M))
+            checks[test] = REFERENCE["single_pass"](text, test)
+        if name == "qa-systemd.txt":
+            checks["systemd:journal"] = all(text.count(marker) == 1 for marker in REFERENCE["JOURNAL_MARKERS"])
         checks[name + ":no_failure"] = "--- FAIL:" not in text and "panic:" not in text
 
-    core = directory / "tests.jsonl"
-    events = [json.loads(line) for line in core.read_text().splitlines()] if core.is_file() else []
-    passed = {event.get("Test") for event in events if event.get("Action") == "pass"}
-    for name in [
-        "TestSQLiteMonitoringDoesNotWaitForWriter",
-        "TestSQLiteMonitoringRejectsSealedAndChangedNamespace",
-        "TestSQLiteLockCancellationRecovers",
-        "TestSQLiteBackupRecoveryPreservesPublishedAndActiveFiles",
-        "TestSQLiteBackupCrashBoundaries",
-        "TestSQLiteCopyCancellationDoesNotPublishOutput",
-        "TestSQLiteKernelWriteFailureRecovery",
-        "TestSQLiteReaderReleasesWALAndKeepsHistory",
-        "TestConnectionLimitBoundsAcceptAndRecovers",
-        "TestConnectionCyclesReleaseDescriptorsAndGoroutines",
-        "TestDiagnosticsAreBoundedAndRedactUntrustedText",
-        "TestJournalFailureIsDiagnosableWithoutChangingUnknown",
-        "TestProviderDiagnosticStagesDiscardPrivateText",
-        "TestCLICancellationStopsChildGroupAndRemovesIdentity",
-    ]:
-        checks[name] = name in passed
-    checks["core:no_failure"] = bool(events) and all(event.get("Action") != "fail" for event in events)
+    expected = REFERENCE["CORE_TESTS"]
+    try:
+        observed = REFERENCE["go_test_checks"]((directory / "tests.jsonl").read_bytes(), expected)
+    except (OSError, ValueError):
+        observed = {}
+    checks["core:no_failure"] = bool(observed)
+    for package, tests in expected.items():
+        for name in tests:
+            checks[name] = observed.get((package, name), False)
     source = directory / "source-commit.txt"
     commit = source.read_text().strip() if source.is_file() else ""
     checks["source_commit"] = bool(re.fullmatch(r"[0-9a-f]{40}", commit))
+    stamp = directory / "vcs.txt"
+    lines = stamp.read_text().splitlines() if stamp.is_file() else []
+    checks["binary_vcs"] = len(lines) == 2 and set(lines) == {f"vcs.revision={commit}", "vcs.modified=false"}
     binary, manifest = directory / "asb-s3", directory / "binary.sha256"
     checks["binary_sha256"] = binary.is_file() and manifest.is_file() and digest(binary) == manifest.read_text().split()[0]
     hashes = {path.name: digest(path) for path in sorted(directory.iterdir()) if path.is_file() and not path.is_symlink() and path.name != "qa-result.json"}
