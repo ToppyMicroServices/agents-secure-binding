@@ -37,6 +37,10 @@ type ManagedModelConfig struct {
 // private local server. It supports GGUF with an optional GGUF LoRA, or a local
 // Safetensors checkpoint with an optional PEFT LoRA. Remote APIs are not used.
 func NewManagedModel(ctx context.Context, config ManagedModelConfig) (*ManagedGGUF, error) {
+	return newManagedModel(ctx, config, nil)
+}
+
+func newManagedModel(ctx context.Context, config ManagedModelConfig, control *cudaControl) (*ManagedGGUF, error) {
 	if _, err := resolveManagedRequestTimeout(config.RequestTimeout); err != nil {
 		return nil, err
 	}
@@ -50,11 +54,18 @@ func NewManagedModel(ctx context.Context, config ManagedModelConfig) (*ManagedGG
 			_ = bundle.Close()
 		}
 	}()
+	if control != nil && bundle.Format() != formatGGUF {
+		return nil, ErrInvalidConfig
+	}
 	command, err := managedBundleCommand(ctx, bundle, config)
 	if err != nil {
 		return nil, err
 	}
-	managed, err := startManagedServer(ctx, bundle.Directory(), command, config.RequestTimeout, bundle.Format() == formatGGUF)
+	if control != nil {
+		command.Args = append(command.Args, "--device", "CUDA0", "--split-mode", "none", "--gpu-layers", "all", "--fit", "off", "--no-warmup")
+		command.ExtraFiles = []*os.File{control.events, control.permits}
+	}
+	managed, err := startServer(ctx, bundle.Directory(), command, config.RequestTimeout, bundle.Format() == formatGGUF, control)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +106,7 @@ func transformersCommand(ctx context.Context, bundle *PreparedModelBundle, confi
 	if device == "" {
 		device = "cpu"
 	}
-	if device != "cpu" && device != "cuda" && device != "mps" {
+	if device != "cpu" && device != cudaDevice && device != "mps" {
 		return nil, fmt.Errorf("%w: Transformers device", ErrInvalidConfig)
 	}
 	dir := bundle.Directory()

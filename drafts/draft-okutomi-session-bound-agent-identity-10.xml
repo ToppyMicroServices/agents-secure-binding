@@ -10,7 +10,7 @@
 <email>okutomi+ietf@pm.me</email>
 </address>
 </author>
-<date year="2026" month="December" day="19"/>
+<date year="2026" month="December" day="25"/>
 <area>Security</area>
 <workgroup>Individual Submission</workgroup>
 <keyword>agent identity</keyword>
@@ -141,6 +141,7 @@
 <tr><td>ID-JAG and DPoP</td><td>The client presents an ID-JAG to the Resource Authorization Server named by its aud claim (<xref target="I-D.ietf-oauth-identity-assertion-authz-grant" section="4.4"/>). The optional resource, scope, and authorization_details claims describe the requested access. An API rejects a write request if the issued token grants only read access, even if the client requested both. <xref target="binding-profile-requirements"/> gives the DPoP mapping.</td></tr>
 <tr><td>HTTP Message Signatures</td><td>Signs selected HTTP components <xref target="RFC9421"/>.  A binding profile specifies which signed request material participates in acceptance.</td></tr>
 <tr><td>RATS and EAT</td><td>Supply evidence appraisal and attestation claims <xref target="RFC9334"/> <xref target="RFC9711"/>.  Accepted evidence or results must bind to the channel and task.</td></tr>
+<tr><td>Inference evidence</td><td><xref target="I-D.ietf-rats-eat-da"/> describes evidence for device assignment. <xref target="I-D.elekula-rats-ai-inference-binding"/> discusses how to link an inference request, the components that process it, and the delivered result. Assigning a device alone does not establish that it processed a given request.</td></tr>
 </tbody>
 </table>
 </section>
@@ -468,7 +469,7 @@ alg || kty || kid || key_status || public_key_thumbprint</sourcecode>
 <section anchor="security-considerations" numbered="true"><name>Security Considerations</name>
 <t>JWT- or JWS-based binding profiles MUST follow <xref target="RFC8725"/>, including issuer and subject validation, audience validation, algorithm verification, explicit typing when applicable, and mutually exclusive validation rules for different token types.</t>
 <t>TLS deployments rely on <xref target="RFC9846"/> and the deployment recommendations in <xref target="RFC9325"/>. Local policy selects the trust roots for the deployment.</t>
-<t>Session binding alone does not guarantee the erasure of cached inference state upon session termination.</t>
+<t>Session binding alone does not guarantee erasure of an inference key-value (KV) cache at session end or authorize its reuse on another channel (see Sections 10 and 11.1 of <xref target="I-D.das-cross-tenant-tensor-memory"/> and <xref target="I-D.das-inference-state-transfer-manifest" section="9.1"/>).</t>
 <section anchor="diagnostics" numbered="true"><name>Diagnostics</name>
 <t>Diagnostics SHOULD record the check, field, and error class. They SHOULD NOT echo raw peer values.</t>
 <t>Local diagnostics SHOULD distinguish a failed check from missing input, an unsupported verifier capability, or a check left untried. Each prevents acceptance if the check is required. External responses can group these reasons under the disclosure policy.</t>
@@ -736,6 +737,40 @@ alg || kty || kid || key_status || public_key_thumbprint</sourcecode>
 </reference>
 </references>
 <references><name>Informative References</name>
+<reference anchor="I-D.das-cross-tenant-tensor-memory" target="https://datatracker.ietf.org/doc/html/draft-das-cross-tenant-tensor-memory-00">
+  <front>
+    <title>A Cache Hit Is Not Permission: Cross-Tenant Tensor Memory and KV-Cache Admission Control for Shared AI Infrastructure</title>
+    <author initials="S." surname="Das" fullname="Sangam Das"/>
+    <date year="2026" month="December" day="17"/>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-das-cross-tenant-tensor-memory-00"/>
+</reference>
+<reference anchor="I-D.das-inference-state-transfer-manifest" target="https://datatracker.ietf.org/doc/html/draft-das-inference-state-transfer-manifest-00">
+  <front>
+    <title>Compatibility Manifest and Admission Gate for Cross-Model KV Cache and Latent State Transfer</title>
+    <author initials="S. K." surname="Das" fullname="Sangam Kumar Das"/>
+    <date year="2026" month="December" day="1"/>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-das-inference-state-transfer-manifest-00"/>
+</reference>
+<reference anchor="I-D.ietf-rats-eat-da" target="https://datatracker.ietf.org/doc/html/draft-ietf-rats-eat-da-01">
+  <front>
+    <title>An EAT Profile for Trustworthy Device Assignment</title>
+    <author initials="M." surname="Poirier" fullname="Mathieu Poirier"/>
+    <author initials="H." surname="Birkholz" fullname="Henk Birkholz"/>
+    <author initials="T." surname="Fossati" fullname="Thomas Fossati"/>
+    <date year="2026" month="December" day="16"/>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-ietf-rats-eat-da-01"/>
+</reference>
+<reference anchor="I-D.elekula-rats-ai-inference-binding" target="https://datatracker.ietf.org/doc/html/draft-elekula-rats-ai-inference-binding-00">
+  <front>
+    <title>Evidence for AI Inference Execution and Result Binding Using RATS</title>
+    <author initials="K. O." surname="Elekula" fullname="Kayode Oluwole Elekula"/>
+    <date year="2026" month="November" day="26"/>
+  </front>
+  <seriesInfo name="Internet-Draft" value="draft-elekula-rats-ai-inference-binding-00"/>
+</reference>
 <reference anchor="ASB-Vector" target="https://github.com/ToppyMicroServices/agents-secure-binding/blob/6e6acd55f3ae6f2b41a9cfb724ca5bdb60e70e83/interop/draft06-v2/verify_context_vector.py">
   <front>
     <title>Agents Secure Binding: Appendix B Context Vector Verifier</title>

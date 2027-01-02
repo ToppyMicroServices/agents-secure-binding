@@ -89,3 +89,33 @@ quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'seen.released == Set(1, 2)'
 quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
     --observation 'now == 1 and phase.get(1) == "running" and seen.submitted == Set(1, 2) and seen.released == Set(2)'
+
+spec="$dir/LlamaCleanup.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 \
+    --invariants oneAttempt executed verifiedRelease
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'seen.releases == 1'
+quint verify "$spec" --backend=tlc --apalache-version=0.62.4 --verbosity=1 \
+    --observation 'seen.zero and fenced and seen.releases == 0'
+
+# Explicitly close the finite two-computation lifecycle under every input.
+spec="$dir/CocosIngress.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
+
+# Check bounded admission, the in-flight RPC and the runner shutdown gate.
+spec="$dir/CocosRunnerQueue.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
+
+# Check the stop reply, old diagnostic and first immediate requests.
+spec="$dir/CocosLifecycle.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09
+
+# Distinguish a closed producer from an unfinished local output copy.
+spec="$dir/CocosOutput.qnt"
+quint typecheck "$spec"
+quint test "$spec" --backend=typescript --seed=0x09

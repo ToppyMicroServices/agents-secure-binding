@@ -39,11 +39,15 @@ remain outside this exercise. The counter is test-only. S3 uses read-only
 The proposal's [privacy restriction](https://github.com/ToppyMicroServices/agents-secure-binding/blob/f7f691d0859db9771ef1fe4d8fd79f862a9b3628/drafts/draft-okutomi-session-bound-agent-identity-09.xml#L925-L926)
 covers both execution evidence and fields derived from it. The checks extend
 [the diagnostic fixtures from #114](https://github.com/ToppyMicroServices/agents-secure-binding/pull/114).
+See [the reference acceptance criteria and replay](o09-acceptance.md) for
+the integrated Linux check, including Human Preview and Cocos.
 
 | Observation point | Required result and limits |
 | --- | --- |
 | [Diagnostics writer](../internal/s3product/o09_linux_test.go) | Compare paired synthetic receipts after lost acknowledgements. A fixed transport error proves capture. The loopback variant also requires shutdown. Missing, duplicate, unknown or altered fields fail. Only canonical UTC time and the order of independently arriving events may vary. |
 | [Authorized server](../internal/s3product/authorized_diagnostics_linux_test.go) | Use fresh proofs with a synthetic executor for success, failure and lost reply. Count one dispatch each. Compare protected HTTP and `inspect` records. A lost reply stays `UNKNOWN` across retry and `/reconcile`. Only shutdown reaches the writer. |
+| [HTTP recovery](o09-reconciliation-diagnostics.md) | The test-only counter checks a synced increment with and without acknowledgement, and a synced refusal. Require exact TLS diagnostics, denial after revocation and [complete output in eight child processes](../pkg/leastprivilege/asbbinding/recovery_process_linux_test.go). |
+| [Queue pressure](../internal/s3product/diagnostic_pressure_linux_test.go) | Vary the protected outcome while blocking the writer. Require the same complete diagnostics and one ordinary suppression once the writer resumes. The separate blocked-sink check bounds shutdown. A return from Close alone does not prove delivery. |
 | [Actual binary and systemd](../internal/s3product/qualification_linux_test.go) | A dummy STS refusal and shutdown are positive controls. Read back the same ID and request digest under success and failure on separate copies of a stopped synthetic store. Each must produce only shutdown, with the matching protected receipt and no new CLI call. Direct child stdout must be empty. The installed unit check observes the service messages in its journal namespace. |
 | [Fake CLI and HTTP transport](../pkg/leastprivilege/awsiam/driver_test.go) | Repeat a fixed request with identical and different IDs, fixed signing time, fabricated credentials and varied results. Require distinct random-format STS names, reject the old operation hash, compare other CLI arguments and verify the GET target, headers and empty body. No provider is contacted. |
 
@@ -64,16 +68,26 @@ without evidence. See the [operator procedure](least-privilege-s3-product.md#res
 - Review the route table and dependencies together. The ordinary Go 1.26.12
   Linux amd64 build lists 224 packages. Standard-library tracing support
   is present. This server wires no application metrics or trace exporter.
-  On `/metrics` the loopback test requires only the standard rejection
-  responses, HTTP 405 for GET and HTTP 404 for POST. Unconnected collectors
-  remain untested.
+  A TLS client missing ASB proof must receive a fixed 403 on recovery.
+  The tests also require 405 on GET `/metrics` and 404 on POST to
+  `/metrics` or `/v1/traces`. They check the complete header set, body and
+  absence of trailers. Endpoint rejection alone cannot exclude outbound
+  traffic. Unconnected collectors remain untested.
 - Protect the SQLite store, backups, inspection commands, authorized HTTP
   responses and any retained audit artifacts. Keep them out of telemetry.
   The [systemd observation](../internal/s3product/systemd_live_linux_test.go)
-  selects an isolated service invocation and checks bounded message bodies.
-  It does not test journal metadata, a site's readers or forwarding rules,
-  external instrumentation, timing channels, CloudTrail, live AWS or
-  provider-side acknowledgement loss. Deployment review remains open.
+  checks bounded message bodies. For the two retained outcomes the
+  [envelope check](../internal/s3product/journal_envelope_linux_test.go)
+  requires two distinct live invocation IDs and one shutdown record for
+  each. It checks the unit, executable and arguments, transport, priority,
+  PID and user/group identity against the unit and runner. It compares
+  the field sets and invariant values, validating clock, instance, stream
+  and cursor bookkeeping before normalization. Missing required fields,
+  duplicates, arrays, unknown keys, incomplete captures and captures over
+  65,536 bytes fail. The [reader](../internal/s3product/journal_capture_linux_test.go)
+  distinguishes size, read and command failures without logging their data.
+  Site readers, overrides, forwarding, external instrumentation, timing,
+  CloudTrail, live AWS and provider-side acknowledgement loss remain open.
 
 ## Reproduce offline on Linux
 
@@ -85,7 +99,7 @@ git rev-parse HEAD
 go version
 go list -deps ./cmd/asb-s3
 go test -race -count=1 ./pkg/leastprivilege/asbbinding ./pkg/leastprivilege/awsiam ./internal/s3product \
-  -run '^(TestO08AdmissionAtEffectBoundary|TestUncertainEffectNeedsAuthoritativeReconciliation|TestO09OutboundProjection|TestO09S3Diagnostics|TestO09LoopbackDiagnostics|TestO09CaptureControls|TestProductServerRequiresMutualTLSAndASBProof)$'
+  -run '^(TestO08AdmissionAtEffectBoundary|TestUncertainEffectNeedsAuthoritativeReconciliation|TestO09[A-Za-z0-9]+|TestJournalCaptureReasons|TestProductServerRequiresMutualTLSAndASBProof)$'
 bin="$(mktemp -d)/asb-s3"
 go build -buildvcs=true -trimpath -o "$bin" ./cmd/asb-s3
 go version -m "$bin"

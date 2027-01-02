@@ -48,7 +48,7 @@ func (g *managedServer) eraseSlot(ctx context.Context, used bool) error {
 		return errSlotReceipt
 	}
 	after, err := g.slotTokens(ctx, used || before > 0)
-	if err != nil || after != 0 {
+	if err != nil || after != 0 || (g.protected && used && before == 0) {
 		return ErrKVUnconfirmed
 	}
 	return nil

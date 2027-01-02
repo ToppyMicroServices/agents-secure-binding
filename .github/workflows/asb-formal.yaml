@@ -128,8 +128,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ocaml
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o proverif.tar.gz https://proverif.inria.fr/proverif2.05.tar.gz
-          echo "4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4  proverif.tar.gz" | sha256sum --check
+          digest=4871f53c32ab4a04669a060c4886ba5d9080496963fb980a9a62d2c429ceabc4
+          if ! curl --proto '=https' -fsSL --retry 3 -o proverif.tar.gz https://proverif.inria.fr/proverif2.05.tar.gz; then
+            # Use opam's content-addressed copy only on a failed download.
+            curl --proto '=https' -fsSL --retry 3 -o proverif.tar.gz "https://opam.ocaml.org/cache/sha256/48/$digest"
+          fi
+          echo "$digest  proverif.tar.gz" | sha256sum --check
           tar -xzf proverif.tar.gz
           cd proverif2.05
           ./build -nointeract

@@ -286,6 +286,11 @@ the implementation conformant. See [`docs/SSOT.md`](docs/SSOT.md), the
 [experimental v2 profile](docs/draft06-a2a-profile.md) and the
 [comparison with published SBAIP-09 and Human-02](docs/ietf-draft-alignment.md).
 
+For inference, [compare public SBAIP-09, the local -10 proposal and ASB](docs/ietf-draft-alignment.md#inference-and-session-continuity).
+ASB adds optional checks for the GPU that actually runs a request and for
+the retained KV state a request may use. Continuing an application session
+does not carry either permission to a new connection.
+
 ## Agent-to-Human participation
 
 There is no package or product literally named `agent2human`. The v2
@@ -439,6 +444,8 @@ may need a less restricted environment.
 | How do I deploy the Linux S3 read profile? | [OIDC, storage, backup and AWS qualification](docs/least-privilege-s3-product.md) (preview until deployment qualification) |
 | What behavior is authoritative in this repository? | [SSOT](docs/SSOT.md) |
 | What attacks and trust boundaries are in scope? | [Threat model](docs/threat-model.md) |
+| How can a serving TEE bind v1 inference to a specific GPU? | [Composite attestation controller and hardware requirements](docs/composite-attestation.md) |
+| How do I require protected llama.cpp transfers and KV cleanup before releasing a response? | [Single-GPU GGUF integration and local controls](integrations/llama/README.md) |
 | Which v1 APIs and deployment choices are supported? | [API compatibility](docs/API_COMPATIBILITY.md) · [Production profile](docs/production-deployment-profile.md) |
 | How are hardware providers kept outside ASB Core? | [Attestation module boundary](docs/attestation-module-boundary.md) |
 | How does the A2A security lab work? | [Test-kit candidate](docs/a2a-security-testkit-v1.md) · [Multiprocess guide](examples/a2a-multiprocess/README.md) |

@@ -13,26 +13,38 @@ import (
 )
 
 type adapter struct {
-	client logclient.Client
-	svc    string
+	ctx       context.Context
+	onFailure func()
+	client    logclient.Client
+	svc       string
 }
 
 func NewAdapter(client logclient.Client, svc string) events.Service {
+	return NewAdapterWithContext(context.Background(), client, svc, nil)
+}
+
+// NewAdapterWithContext binds synchronous sends to the delivery lifetime.
+// onFailure, if supplied, must be safe for concurrent use.
+func NewAdapterWithContext(ctx context.Context, client logclient.Client, svc string, onFailure func()) events.Service {
 	return &adapter{
-		client: client,
-		svc:    svc,
+		ctx:       ctx,
+		onFailure: onFailure,
+		client:    client,
+		svc:       svc,
 	}
 }
 
 func (a *adapter) SendEvent(cmpID, event, status string, details json.RawMessage) {
-	err := a.client.SendEvent(context.Background(), &logpb.EventEntry{
+	if a.client == nil || a.client.SendEvent(a.ctx, &logpb.EventEntry{
 		EventType:     event,
 		ComputationId: cmpID,
 		Details:       details,
 		Originator:    a.svc,
 		Status:        status,
-	})
-	if err != nil {
-		slog.Error("failed to send event to log-forwarder", "error", err)
+	}) != nil {
+		if a.onFailure != nil {
+			a.onFailure()
+		}
+		slog.Error("failed to send event to log-forwarder")
 	}
 }

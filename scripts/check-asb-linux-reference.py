@@ -12,6 +12,7 @@ import signal
 import stat
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 
 
@@ -45,6 +46,18 @@ OFFLINE_TESTS = {
     "qa-capacity.txt": ["TestSQLiteHistoryMonitoringAndBackupQualification"],
     "qa-full.txt": ["TestSQLiteFilesystemFullRecovery"],
 }
+JOURNAL_MARKERS = (
+    "O09 namespaced journal matched both expected events",
+    "O09 namespaced journal matched both retained outcomes",
+    "O09 distinct invocations matched both complete journal envelopes",
+)
+
+
+def cases(name, variants):
+    return [name, *(name + "/" + variant for variant in variants.split())]
+
+
+RECOVERY = "revoked changed_policy success lost_reply lost_commit lost_refusal"
 CORE_TESTS = {
     MODULE + "pkg/leastprivilege": [
         "TestSQLiteMonitoringDoesNotWaitForWriter", "TestSQLiteMonitoringRejectsSealedAndChangedNamespace",
@@ -55,15 +68,23 @@ CORE_TESTS = {
     MODULE + "internal/s3product": [
         "TestConnectionLimitBoundsAcceptAndRecovers", "TestConnectionCyclesReleaseDescriptorsAndGoroutines",
         "TestDiagnosticsAreBoundedAndRedactUntrustedText", "TestJournalFailureIsDiagnosableWithoutChangingUnknown",
-        "TestO09S3Diagnostics", "TestO09LoopbackDiagnostics", "TestO09CaptureControls",
-        "TestProductServerRequiresMutualTLSAndASBProof", "TestO09AuthorizedServeDiagnostics",
-        "TestO09AuthorizedServeDiagnostics/SUCCEEDED", "TestO09AuthorizedServeDiagnostics/FAILED",
-        "TestO09AuthorizedServeDiagnostics/UNKNOWN",
+        "TestDiagnosticsRetainSuppressedCountAfterWriteFailure", "TestBlockedDiagnosticsBoundEmissionAndShutdown",
+        "TestO09S3Diagnostics", "TestO09LoopbackDiagnostics", "TestProductServerRequiresMutualTLSAndASBProof",
+        *cases("TestO09CaptureControls", "correlator invalid-time duplicate-event extra-on-refusal missing "
+               "duplicate-field unknown-field"),
+        *cases("TestO09AuthorizedServeDiagnostics", "SUCCEEDED FAILED UNKNOWN"),
+        *cases("TestO09SuppressionUnderPressure", "SUCCEEDED FAILED UNKNOWN"),
+        *cases("TestO09EnvelopeControls", "size_boundary"),
+        *cases("TestJournalCaptureReasons", "success size read exit size_before_wait read_before_wait start"),
     ],
     MODULE + "pkg/leastprivilege/asbbinding": [
-        "TestUncertainEffectNeedsAuthoritativeReconciliation", "TestO08AdmissionAtEffectBoundary",
-        "TestO08AdmissionAtEffectBoundary/revoked", "TestO08AdmissionAtEffectBoundary/changed_policy",
-        "TestO08AdmissionAtEffectBoundary/success", "TestO08AdmissionAtEffectBoundary/lost_reply",
+        "TestUncertainEffectNeedsAuthoritativeReconciliation",
+        *cases("TestO08AdmissionAtEffectBoundary", RECOVERY),
+        *cases("TestO09DecisionPersistence", "write short sync close"),
+        *cases("TestO09RecoveryLogControls", "wrong_peer altered truncated unknown_field derived_label "
+               "missing duplicate extra"),
+        *cases("TestO09RecoveryProcess", RECOVERY + " lost_commit|lost_refusal success|lost_commit"),
+        *cases("TestO09ProcessControls", "missing duplicate extra coverage skipped truncated"),
     ],
     MODULE + "pkg/leastprivilege/awsiam": [
         "TestProviderDiagnosticStagesDiscardPrivateText", "TestCLICancellationStopsChildGroupAndRemovesIdentity",
@@ -184,7 +205,8 @@ def validate_offline(directory, commit, installed):
             report.get("status") == "passed" and report.get("source_commit") == commit,
             "offline report did not pass for this source")
     checks = report.get("checks")
-    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "binary_vcs", "core:no_failure"}
+    required_checks = {"workflow_prior_steps", "source_commit", "binary_sha256", "binary_vcs",
+                       "core:no_failure", "systemd:journal"}
     required_checks.update(name + ":no_failure" for name in OFFLINE_TESTS)
     required_checks.update(test for tests in OFFLINE_TESTS.values() for test in tests)
     required_checks.update(test for tests in CORE_TESTS.values() for test in tests)
@@ -216,17 +238,14 @@ def validate_offline(directory, commit, installed):
         raw = regular_bytes(directory / name).decode()
         require("--- FAIL:" not in raw and "panic:" not in raw, "offline test failure")
         for test in tests:
-            require(bool(re.search(r"^--- PASS: " + re.escape(test) + r" \(", raw, re.M)) and
-                    not re.search(r"^--- SKIP: " + re.escape(test) + r" \(", raw, re.M),
-                    "required offline test did not run")
+            require(single_pass(raw, test), "required offline test did not pass exactly once")
     runtime = re.findall(
         r"systemd_runtime_identity main_pid=([1-9][0-9]*) uid=([1-9][0-9]*) "
         r"no_new_privileges=true effective_capabilities_zero=true executable_sha256=([0-9a-f]{64})",
         regular_bytes(directory / "qa-systemd.txt").decode())
     require(len(runtime) == 1 and runtime[0][2] == binary, "live service identity missing or differs")
     journal = regular_bytes(directory / "qa-systemd.txt").decode()
-    for marker in ("O09 namespaced journal matched both expected events",
-                   "O09 namespaced journal matched both retained outcomes"):
+    for marker in JOURNAL_MARKERS:
         require(journal.count(marker) == 1, "missing or duplicate offline journal observation")
     return {"scope": "offline-s3-systemd", "source_commit": commit, "binary_sha256": binary,
             "offline_report_sha256": digest(directory / "qa-result.json"),
@@ -235,20 +254,33 @@ def validate_offline(directory, commit, installed):
             "installed_path": "/usr/local/bin/asb-s3", **LIMITATIONS}
 
 
-def passed_go_tests(raw, expected):
+def single_pass(raw, test):
+    return re.findall(r"^--- (PASS|SKIP|FAIL): " + re.escape(test) + r" \(", raw, re.M) == ["PASS"]
+
+
+def go_test_checks(raw, expected):
     try:
         events = [json.loads(line) for line in raw.splitlines()]
     except (ValueError, UnicodeError) as error:
         raise EvidenceError("Go test event stream is not valid JSON") from error
-    require(events and all(isinstance(event, dict) and event.get("Action") != "fail" for event in events),
+    require(events and all(isinstance(event, dict) and event.get("Action") != "fail" and
+                           isinstance(event.get("Package", ""), str) and isinstance(event.get("Test", ""), str)
+                           for event in events),
             "Go tests failed")
-    passed = {(event.get("Package"), event.get("Test")) for event in events if event.get("Action") == "pass"}
+    passed = Counter((event.get("Package"), event.get("Test")) for event in events if event.get("Action") == "pass")
     skipped = {(event.get("Package"), event.get("Test")) for event in events if event.get("Action") == "skip"}
-    required = {(package, test) for package, tests in expected.items() for test in tests}
-    require(required <= passed and not required & skipped and
-            all((package, None) in passed for package in expected),
-            "required Go test or package did not pass")
-    return required
+    # The regular and tagged invocations both report a package pass for S3.
+    # Their required leaf tests are disjoint and must each pass exactly once.
+    require(all((package, None) in passed and (package, None) not in skipped for package in expected),
+            "required Go package did not pass")
+    return {(package, test): passed[package, test] == 1 and (package, test) not in skipped
+            for package, tests in expected.items() for test in tests}
+
+
+def passed_go_tests(raw, expected):
+    checks = go_test_checks(raw, expected)
+    require(all(checks.values()), "required Go test did not pass exactly once")
+    return set(checks)
 
 
 def relay_evidence(raw):

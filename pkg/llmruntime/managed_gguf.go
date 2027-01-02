@@ -70,6 +70,7 @@ type managedServer struct {
 
 	// Only a private, single-slot llama-server has an erase endpoint.
 	llama      bool
+	protected  bool
 	parentDone <-chan struct{}
 	slotMu     sync.Mutex
 	active     *kvLease
@@ -160,6 +161,10 @@ func resolveManagedRequestTimeout(timeout time.Duration) (time.Duration, error) 
 }
 
 func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, timeout time.Duration, llama bool) (*ManagedGGUF, error) {
+	return startServer(ctx, dir, command, timeout, llama, nil)
+}
+
+func startServer(ctx context.Context, dir string, command *exec.Cmd, timeout time.Duration, llama bool, control *cudaControl) (*ManagedGGUF, error) {
 	timeout, err := resolveManagedRequestTimeout(timeout)
 	if err != nil {
 		return nil, err
@@ -185,6 +190,10 @@ func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, time
 		transport.CloseIdleConnections()
 		return nil, fmt.Errorf("%w: start verified server", ErrProvider)
 	}
+	if control != nil {
+		control.pid = command.Process.Pid
+		client.Transport = control.transport(socketPath)
+	}
 	wait := make(chan struct{})
 	go func() {
 		_ = command.Wait()
@@ -192,7 +201,7 @@ func startManagedServer(ctx context.Context, dir string, command *exec.Cmd, time
 	}()
 	managed := &managedServer{
 		generator: generator, server: command, wait: wait, dir: dir,
-		llama: llama, parentDone: ctx.Done(),
+		llama: llama, parentDone: ctx.Done(), protected: control != nil,
 	}
 	if err := awaitManagedReady(ctx, client, wait); err != nil {
 		_ = managed.close()

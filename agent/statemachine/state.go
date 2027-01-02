@@ -33,26 +33,36 @@ type StateMachine interface {
 	Reset(initialState State)
 }
 
-type stateMachine struct {
+type stateTable struct {
 	mu           sync.Mutex
 	currentState State
 	transitions  map[State]map[Event]State
 	actions      map[State]Action
-	eventChan    chan Event
-	resetChan    chan struct{}
+}
+
+type stateMachine struct {
+	stateTable
+	eventChan chan Event
+	resetChan chan struct{}
+}
+
+func newTable(initialState State) stateTable {
+	return stateTable{
+		currentState: initialState,
+		transitions:  make(map[State]map[Event]State),
+		actions:      make(map[State]Action),
+	}
 }
 
 func NewStateMachine(initialState State) StateMachine {
 	return &stateMachine{
-		currentState: initialState,
-		transitions:  make(map[State]map[Event]State),
-		actions:      make(map[State]Action),
-		eventChan:    make(chan Event),
-		resetChan:    make(chan struct{}),
+		stateTable: newTable(initialState),
+		eventChan:  make(chan Event),
+		resetChan:  make(chan struct{}),
 	}
 }
 
-func (sm *stateMachine) AddTransition(t Transition) {
+func (sm *stateTable) AddTransition(t Transition) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
@@ -62,14 +72,14 @@ func (sm *stateMachine) AddTransition(t Transition) {
 	sm.transitions[t.From][t.Event] = t.To
 }
 
-func (sm *stateMachine) SetAction(state State, action Action) {
+func (sm *stateTable) SetAction(state State, action Action) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 
 	sm.actions[state] = action
 }
 
-func (sm *stateMachine) GetState() State {
+func (sm *stateTable) GetState() State {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	return sm.currentState
@@ -126,18 +136,32 @@ func (sm *stateMachine) Reset(initialState State) {
 
 func (sm *stateMachine) handleEvent(event Event) error {
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	return sm.applyLocked(event)
+}
+
+// Format caller-provided String methods outside the table lock.
+type invalidTransitionError struct {
+	from  State
+	event Event
+}
+
+func (e invalidTransitionError) Error() string {
+	return fmt.Sprintf("invalid transition: %v -> %v", e.from, e.event)
+}
+
+// Commit the transition and select its action under the same lock. An
+// action can publish further events, so never wait for it here.
+func (sm *stateTable) applyLocked(event Event) error {
 	currentState := sm.currentState
 	nextState, valid := sm.transitions[currentState][event]
-	sm.mu.Unlock()
 
 	if !valid {
-		return fmt.Errorf("invalid transition: %v -> %v", currentState, event)
+		return invalidTransitionError{from: currentState, event: event}
 	}
 
-	sm.mu.Lock()
 	sm.currentState = nextState
 	action := sm.actions[nextState]
-	sm.mu.Unlock()
 
 	if action != nil {
 		go action(nextState)

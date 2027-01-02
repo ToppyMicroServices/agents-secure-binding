@@ -233,8 +233,8 @@ The theory SHA-256 is
 [composite_attestation.spthy](composite_attestation.spthy) checks the
 [optional inference gate](../../docs/SSOT.md#113-optional-composite-attestation-profile)
 with independently provisioned CPU and GPU identities. A fresh challenge
-fixes the expected endpoint, GPU and model. An opaque context groups the
-action and authority inputs. The binder models dependence on the accepted
+fixes the expected endpoint, GPU and model. The context includes the
+selected backend with the action and authority inputs. The binder models dependence on the accepted
 channel, endpoint key, context and nonce. It specifies no exporter bytes.
 All network terms are synthetic and may be delivered out of order or
 replayed.
@@ -247,9 +247,12 @@ key to the controller's peer and local policy. A linear allocation must
 still exist when the permit is issued. Submission joins the queued request
 with the loaded allocation. A result can return only to the original
 request on the matching allocation. Invalidation can remove that allocation
-even after computation completes.
+even after computation completes. For `llama`, release also consumes the
+same request's native clear and qualified receipt with idle zero readback.
+These observations come from a trusted measured controller and child.
+Cleanup after invalidation never restores the permission to release.
 
-Tamarin 1.12.0 and Maude 3.5.1 verified six universal lemmas and four
+Tamarin 1.12.0 and Maude 3.5.1 verified seven universal lemmas and six
 existence witnesses with the repository runner.
 
 | Obligation | Verified steps |
@@ -257,11 +260,14 @@ existence witnesses with the repository runner.
 | `appraisal_has_both_reports` | 7 |
 | `input_requires_appraisal` | 3 |
 | `submission_matches_input` | 3 |
-| `release_matches_execution` | 4 |
+| `release_matches_execution` | 7 |
 | `one_submission_per_attempt` | 10 |
-| `no_use_after_fence` | 48 |
-| `honest_inference` | 16 |
-| `fresh_session_after_reset` | 32 |
+| `guarded_release_requires_both_confirmations` | 14 |
+| `no_use_after_fence` | 54 |
+| `honest_inference` | 19 |
+| `honest_guarded_release` | 18 |
+| `fenced_during_readback` | 16 |
+| `fresh_session_after_reset` | 33 |
 | `fence_after_completion` | 15 |
 | `same_challenge_different_peer` | 11 |
 
