@@ -33,6 +33,9 @@ type llamaFixture struct {
 	*simulation
 	root     string
 	isolated int
+
+	acquiredAtRetirement int
+	unlockedAtRetirement int
 }
 
 func llamaSetup(t *testing.T, scenario string) *llamaFixture {
@@ -62,10 +65,26 @@ func llamaSetup(t *testing.T, scenario string) *llamaFixture {
 	}
 	f.cfg.Pin = func(ctx context.Context, q Challenge) (Lease, error) {
 		l, err := f.pin(ctx, q)
-		if scenario != "no-quarantine" {
-			l.Quarantine = func() error { f.isolated++; f.fence(); return nil }
+		if err != nil {
+			return l, err
 		}
-		return l, err
+		recordRetirement := func() {
+			f.acquiredAtRetirement, f.unlockedAtRetirement = f.pathCounts()
+		}
+		closeLease := l.Close
+		l.Close = func() error {
+			recordRetirement()
+			return closeLease()
+		}
+		if scenario != "no-quarantine" {
+			l.Quarantine = func() error {
+				recordRetirement()
+				f.isolated++
+				f.fence()
+				return nil
+			}
+		}
+		return l, nil
 	}
 	return f
 }
@@ -116,6 +135,29 @@ func (f *llamaFixture) expect(t *testing.T, effects string, commits, closed, iso
 			t.Fatal("worker binding mismatch")
 		}
 	}
+}
+
+// Do not wait for a missing unlock. The counters must already balance on
+// entry to Close or Quarantine, and even a later balanced pair is unexpected.
+func (f *llamaFixture) checkRetiredPath(t *testing.T) {
+	t.Helper()
+	a, u := f.pathCounts()
+	if a == 0 || a != u || a != f.acquiredAtRetirement || u != f.unlockedAtRetirement {
+		t.Fatalf("path counts at retirement %d/%d, now %d/%d", f.acquiredAtRetirement, f.unlockedAtRetirement, a, u)
+	}
+}
+
+func (f *llamaFixture) checkNextAttempt(t *testing.T) {
+	t.Helper()
+	f.checkRetiredPath(t)
+
+	// Use a fresh synthetic lease, channel, directory and effect ledger.
+	// The old lease stays retired even if the new worker succeeds.
+	next := llamaSetup(t, "success")
+	next.run(t, next.begin(t, false), nil, nil, true)
+	next.expect(t, full, 1, 1, 0)
+	next.checkRetiredPath(t)
+	f.checkRetiredPath(t)
 }
 
 func TestLlamaComposite(t *testing.T) {
@@ -190,6 +232,9 @@ func TestLlamaComposite(t *testing.T) {
 				t.Fatal("retry accepted")
 			}
 			s.expect(t, tc.effects, tc.commits, tc.closed, tc.isolated)
+			if tc.name == "no-cuda" {
+				s.checkNextAttempt(t)
+			}
 		})
 	}
 }
@@ -246,7 +291,10 @@ func TestLlamaReleaseBarrier(t *testing.T) {
 					t.Fatalf("result %d bytes, %v", len(out), err)
 				}
 				s.expect(t, full, 1, 1, 0)
-			} else if scenario == cancelQueue {
+				s.checkRetiredPath(t)
+				return
+			}
+			if scenario == cancelQueue {
 				if !errors.Is(err, ErrCleanup) || len(out) != 0 {
 					t.Fatal("cancelled CUDA enqueue failed to quarantine")
 				}
@@ -255,10 +303,15 @@ func TestLlamaReleaseBarrier(t *testing.T) {
 				if err == nil || len(out) != 0 {
 					t.Fatalf("late response %d bytes, %v", len(out), err)
 				}
-				if s.closed+s.isolated != 1 || s.commits() != 1 {
-					t.Fatal("missing retirement")
+				// At the readback checkpoint the reply may still be in
+				// flight. Both retirement modes require exactly one decision.
+				if s.closed == 1 {
+					s.expect(t, full, 1, 1, 0)
+				} else {
+					s.expect(t, full, 1, 0, 1)
 				}
 			}
+			s.checkNextAttempt(t)
 		})
 	}
 }
