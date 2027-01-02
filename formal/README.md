@@ -4,7 +4,7 @@ This directory contains non-normative formal models supporting narrow security
 claims. The repository source of truth remains `docs/SSOT.md`.
 
 The [inference comparison](../docs/ietf-draft-alignment.md#inference-and-session-continuity)
-distinguishes the two ASB extensions below from SBAIP-09 and the local
+distinguishes the three inference extensions below from SBAIP-09 and the local
 SBAIP-10 proposal. Their Quint and Tamarin results concern the SSOT
 contracts under the listed assumptions.
 
@@ -19,6 +19,11 @@ contracts under the listed assumptions.
   completion. The [managed llama.cpp tests](../pkg/llmruntime/llama_integration_test.go)
   observe one slot after cleanup. They cannot confirm destruction of
   every copy as required by the full profile.
+- [Conditional KV handoff](MODEL_MAP.md#conditional-kv-handoff) checks
+  one optional reconnect on the same backend. Quint covers exclusive
+  ownership, expiry and purge across the old and new channel identities.
+  This model assumes authenticated decisions. It does not establish
+  composition with the composite attestation profile.
 - [Quint](quint/README.md) checks one-shot replay decisions under contention,
   store failures and expiry. The production model adds replica acknowledgements,
   primary loss and a verifier observing key disablement.
