@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os"
+	"time"
 
 	"github.com/ToppyMicroServices/agents-secure-binding/v2/internal/runtime/netguard"
 	"go.opentelemetry.io/otel"
@@ -35,29 +37,35 @@ func NewProvider(ctx context.Context, svcName string, traceURL url.URL, instance
 		return nil, ErrMissingServiceName
 	}
 
-	var client otlptrace.Client
+	opts := []otlptracehttp.Option{
+		otlptracehttp.WithEndpoint(traceURL.Host),
+		otlptracehttp.WithURLPath(traceURL.Path),
+	}
 	switch traceURL.Scheme {
 	case "http":
 		if !netguard.InsecureHTTPAllowed(traceURL) {
 			return nil, ErrInsecureTraceURL
 		}
-		client = otlptracehttp.NewClient(
-			otlptracehttp.WithEndpoint(traceURL.Host),
-			otlptracehttp.WithURLPath(traceURL.Path),
-			otlptracehttp.WithInsecure(),
-		)
+		opts = append(opts, otlptracehttp.WithInsecure())
 	case "https":
-		client = otlptracehttp.NewClient(
-			otlptracehttp.WithEndpoint(traceURL.Host),
-			otlptracehttp.WithURLPath(traceURL.Path),
-		)
+		if traceURL.Hostname() == "" {
+			return nil, ErrMissingTraceURL
+		}
 	default:
 		return nil, ErrUnsupportedTraceURL
 	}
 
-	exporter, err := otlptrace.New(ctx, client)
-	if err != nil {
-		return nil, err
+	// The SDK's first backoff can exceed a local batch's entire budget.
+	// Leave the SDK's timeout precedence and remote retry policy intact.
+	if netguard.IsLoopbackHost(traceURL.Hostname()) &&
+		os.Getenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT") == "" && os.Getenv("OTEL_EXPORTER_OTLP_TIMEOUT") == "" {
+		opts = append(opts, otlptracehttp.WithTimeout(3*time.Second),
+			otlptracehttp.WithRetry(otlptracehttp.RetryConfig{
+				Enabled:         true,
+				InitialInterval: time.Second,
+				MaxInterval:     30 * time.Second,
+				MaxElapsedTime:  time.Minute,
+			}))
 	}
 
 	attrs := []attribute.KeyValue{
@@ -70,6 +78,10 @@ func NewProvider(ctx context.Context, svcName string, traceURL url.URL, instance
 	}
 	attrs = append(attrs, hostAttrs.Attributes()...)
 
+	exporter, err := otlptrace.New(ctx, otlptracehttp.NewClient(opts...))
+	if err != nil {
+		return nil, err
+	}
 	provider := trace.NewTracerProvider(
 		trace.WithSampler(trace.TraceIDRatioBased(fraction)),
 		trace.WithBatcher(exporter),
