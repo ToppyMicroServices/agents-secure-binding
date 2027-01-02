@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +42,7 @@ type simulation struct {
 	reply                      func(*reply)
 	fence                      context.CancelFunc
 	commands                   []command
+	pathMu                     sync.Mutex
 	acquired, unlocked, closed int
 }
 
@@ -84,13 +86,28 @@ func (s *simulation) pin(ctx context.Context, q Challenge) (Lease, error) {
 	life, cancel := context.WithCancel(ctx)
 	s.fence = cancel
 	return Lease{Lifetime: life, Evidence: e, Acquire: func(context.Context) (Path, func(), error) {
+		s.pathMu.Lock()
 		s.acquired++
+		n := s.acquired
+		s.pathMu.Unlock()
 		current := path
 		if s.observe != nil {
-			s.observe(s.acquired, &current)
+			s.observe(n, &current)
 		}
-		return current, func() { s.unlocked++ }, nil
+		return current, func() {
+			s.pathMu.Lock()
+			s.unlocked++
+			s.pathMu.Unlock()
+		}, nil
 	}, Close: func() error { s.closed++; cancel(); return nil }}, nil
+}
+
+// A guarded HTTP write can run on the transport's own goroutine. Snapshot
+// both counters together without waiting for a missing unlock.
+func (s *simulation) pathCounts() (int, int) {
+	s.pathMu.Lock()
+	defer s.pathMu.Unlock()
+	return s.acquired, s.unlocked
 }
 
 func (s *simulation) prepare(t *testing.T) *Attempt {
@@ -162,7 +179,7 @@ func (s *simulation) run(t *testing.T, a *Attempt, start launcher, wantErr error
 	} else if len(body) != 0 {
 		t.Fatalf("released %d bytes on denial", len(body))
 	}
-	if s.acquired != s.unlocked {
+	if acquired, unlocked := s.pathCounts(); acquired != unlocked {
 		t.Fatal("path lock leaked")
 	}
 }
@@ -185,7 +202,7 @@ func TestCompositePinnedRequest(t *testing.T) {
 	copyAttempt := *a
 	s.run(t, a, s.launch, nil, true)
 	s.checkWrites(t, 5)
-	if s.closed != 1 || s.acquired != 6 || s.challenge.CPUNonce() == s.challenge.GPUNonce() {
+	if acquired, _ := s.pathCounts(); s.closed != 1 || acquired != 6 || s.challenge.CPUNonce() == s.challenge.GPUNonce() {
 		t.Fatal("wrong lease or role binding")
 	}
 	if !slices.Equal(s.commands[0].Messages, []message{{"system", "policy"}, {"user", "request"}}) {

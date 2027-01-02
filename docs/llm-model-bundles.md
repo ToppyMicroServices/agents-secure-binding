@@ -19,6 +19,11 @@ requires control of retained inference state. None of the current ASB
 launchers or external providers has been qualified for that profile.
 Approval of model files alone establishes no cache guarantee.
 
+[Conditional KV handoff](SSOT.md#182-optional-kv-handoff-on-reconnect)
+is a separate, disabled-by-default profile. It requires one authorized,
+in-place ownership change on reconnect. No current launcher implements
+that operation. The single-use slot API below is unchanged.
+
 - [OpenAI prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
   supports explicit mode on the Responses API for models such as GPT-6.2
   Sol. With no breakpoints, explicit mode avoids prompt cache reads and

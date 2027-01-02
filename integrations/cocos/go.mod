@@ -10,7 +10,7 @@ require (
 	github.com/ToppyMicroServices/agents-secure-binding/v2 v2.0.0-rc.3.0.20261228150450-d24250260bec
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/fatih/color v1.19.0
-	github.com/fxamacker/cbor/v2 v2.9.2
+	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/go-kit/kit v0.13.0
 	github.com/google/gce-tcb-verifier v0.3.1
 	github.com/google/go-sev-guest v0.15.0
